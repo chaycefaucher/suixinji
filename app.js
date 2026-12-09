@@ -488,11 +488,32 @@ async function renderCalendar() {
   const memEl = document.getElementById('memoryCard');
   const past = entries.filter((e) => parseEntryDateStr(e.created_at) !== todayStr);
   if (past.length > 0) {
-    const sample = past[0];
-    memEl.innerHTML = `<div class="memory-head"><span>记忆回顾</span><span>${parseEntryDateStr(sample.created_at)}</span></div><div style="font-size:14.5px;line-height:1.68;color:var(--ink);">${renderRichText(sample.content.slice(0, 120))}</div>`;
+    const mmdd = todayStr.slice(5);
+    const sameDayPast = past.filter((e) => parseEntryDateStr(e.created_at).slice(5) === mmdd);
+    const olderPast = past.filter((e) => {
+      const d = new Date(parseEntryDateStr(e.created_at) + 'T12:00:00');
+      return (Date.now() - d.getTime()) > 7 * 86400 * 1000;
+    });
+    const pool = sameDayPast.length ? sameDayPast : (olderPast.length ? olderPast : past);
+    window._memoryPool = pool;
+    if (typeof window._memoryIdx !== 'number' || window._memoryIdx >= pool.length) {
+      window._memoryIdx = Math.floor(Math.random() * pool.length);
+    }
+    const sample = pool[window._memoryIdx];
+    const titleLabel = sameDayPast.length ? '往年今日' : '记忆漫游';
+    memEl.innerHTML = `<div class="memory-head"><span>${titleLabel} · ${parseEntryDateStr(sample.created_at)}</span><button onclick="shuffleMemoryCard()" style="border:none;background:transparent;color:var(--ink-3);font-size:12px;cursor:pointer;padding:2px 6px;">换一条 ↻</button></div><div onclick="openReader('${sample.id}')" style="font-size:14.5px;line-height:1.68;color:var(--ink);cursor:pointer;">${renderRichText((sample.content || '').slice(0, 140))}${(sample.content || '').length > 140 ? '…' : ''}</div>`;
   } else {
     memEl.innerHTML = `<div class="memory-head"><span>往年今日</span><span>等待时光沉淀</span></div><div style="font-size:13.5px;color:var(--ink-3);">随着你每天随手记录，这里会自动为你浮现往年今日与精选灵感。</div>`;
   }
+}
+
+function shuffleMemoryCard() {
+  const pool = window._memoryPool || [];
+  if (pool.length <= 1) return;
+  let next = Math.floor(Math.random() * pool.length);
+  if (next === window._memoryIdx) next = (next + 1) % pool.length;
+  window._memoryIdx = next;
+  renderCalendar();
 }
 
 function renderSearchResults() {
