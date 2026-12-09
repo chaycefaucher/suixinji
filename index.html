@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="随心记" />
+  <meta name="theme-color" content="#FAF8F5" />
+  <title>随心记</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icons/favicon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="desktop-sidebar">
+      <div class="brand-row">
+        <img class="brand-icon" src="./icons/icon-192.png" alt="随心记" />
+        <div>
+          <div class="brand-name">随心记</div>
+          <div class="brand-sub">个人双端手账与灵感库</div>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <button class="side-nav-btn active" data-view="magazine" onclick="switchView('magazine')">
+          <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          杂志手账
+        </button>
+        <button class="side-nav-btn" data-view="stream" onclick="switchView('stream')">
+          <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+          流式卡片
+        </button>
+        <button class="side-nav-btn" data-view="calendar" onclick="switchView('calendar')">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          时光日历
+        </button>
+        <button class="side-nav-btn" data-view="settings" onclick="switchView('settings')">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+          同步与数据
+        </button>
+      </nav>
+
+      <div class="side-section-title">常用标签</div>
+      <div class="side-tags" id="sideTags"></div>
+
+      <div class="side-sync-pill" onclick="syncWithServer(true)">
+        <span style="display:flex;align-items:center;gap:7px;">
+          <span class="sync-dot" id="sideSyncDot"></span>
+          <span id="sideSyncText">已同步</span>
+        </span>
+        <span style="color:var(--ink-3);font-size:11px;">⌘N 新建</span>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-column">
+      <header class="mobile-header">
+        <button class="icon-btn" aria-label="时光日历" onclick="switchView('calendar')">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2.5"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </button>
+
+        <div class="segmented" role="tablist">
+          <button id="segMagazine" class="active" onclick="switchView('magazine')">杂志</button>
+          <button id="segStream" onclick="switchView('stream')">流式</button>
+        </div>
+
+        <button class="icon-btn" aria-label="同步与数据" onclick="switchView('settings')">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+      </header>
+
+      <div class="backup-banner" id="backupBanner">
+        <span>距离上次完整备份已超过 7 天，建议导出留存。</span>
+        <button onclick="exportJSON()">立即备份</button>
+      </div>
+
+      <main class="view-container">
+        <section id="view-magazine" class="view-section active">
+          <div class="mag-date-row">
+            <div>
+              <h1 class="mag-date-title" id="magDateTitle">12月9日</h1>
+              <div class="mag-date-sub">
+                <span id="magDateSub">星期三</span>
+                <span>·</span>
+                <span class="sync-dot" id="magSyncDot"></span>
+                <span id="magSyncLabel">已同步</span>
+              </div>
+            </div>
+            <div class="day-nav">
+              <button onclick="shiftMagDay(-1)" aria-label="前一天">‹</button>
+              <button id="magTodayBtn" onclick="jumpMagToday()" style="width:auto;padding:0 10px;border-radius:999px;font-size:12px;">今天</button>
+              <button id="magNextBtn" onclick="shiftMagDay(1)" aria-label="后一天">›</button>
+            </div>
+          </div>
+
+          <div id="magCollage" class="mag-collage"></div>
+          <div id="magTimeline" class="mag-timeline"></div>
+          <div id="magFooter" class="mag-footer-strip"></div>
+        </section>
+
+        <section id="view-stream" class="view-section">
+          <div class="filter-tabs" id="filterTabs">
+            <button class="filter-tab active" data-cat="all" onclick="setStreamCat('all')">全部</button>
+            <button class="filter-tab" data-cat="daily" onclick="setStreamCat('daily')">日常</button>
+            <button class="filter-tab" data-cat="food" onclick="setStreamCat('food')">饮食</button>
+            <button class="filter-tab" data-cat="inspiration" onclick="setStreamCat('inspiration')">灵感</button>
+            <button class="filter-tab" data-cat="note" onclick="setStreamCat('note')">笔记</button>
+          </div>
+          <div class="active-tag-bar" id="activeTagBar">
+            <span id="activeTagLabel">筛选标签</span>
+            <button onclick="clearTagFilter()">清除</button>
+          </div>
+          <div id="streamContainer"></div>
+        </section>
+
+        <section id="view-calendar" class="view-section">
+          <div class="subpage-header">
+            <button class="icon-btn" style="width:auto;padding:0 6px;gap:4px;font-size:14px;color:var(--ink-2);" onclick="switchView('magazine')">‹ 杂志</button>
+            <div class="subpage-title">时光</div>
+            <div style="width:46px;"></div>
+          </div>
+
+          <div class="search-box">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="searchInput" type="search" placeholder="搜索记录、灵感、#标签" oninput="renderSearchResults()" />
+          </div>
+
+          <div id="searchResultsBox"></div>
+
+          <div id="calendarDefaultBox">
+            <div class="cal-card">
+              <div class="cal-header">
+                <div class="cal-month-title" id="calMonthTitle">2026年 12月</div>
+                <div class="day-nav">
+                  <button onclick="shiftCalMonth(-1)">‹</button>
+                  <button onclick="shiftCalMonth(1)">›</button>
+                </div>
+              </div>
+              <div class="cal-weekdays">
+                <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+              </div>
+              <div class="cal-grid" id="calGrid"></div>
+            </div>
+
+            <div class="stats-strip">
+              <div class="stat-item"><div class="stat-num" id="statMonth">0</div><div class="stat-label">本月记录</div></div>
+              <div class="stat-item"><div class="stat-num" id="statInsp">0</div><div class="stat-label">选题灵感</div></div>
+              <div class="stat-item"><div class="stat-num" id="statStreak">0</div><div class="stat-label">连续天数</div></div>
+            </div>
+
+            <div class="memory-card" id="memoryCard"></div>
+          </div>
+        </section>
+
+        <section id="view-settings" class="view-section">
+          <div class="subpage-header">
+            <button class="icon-btn" style="width:auto;padding:0 6px;gap:4px;font-size:14px;color:var(--ink-2);" onclick="switchView('magazine')">‹ 返回</button>
+            <div class="subpage-title">同步与数据</div>
+            <div style="width:46px;"></div>
+          </div>
+
+          <div class="settings-card">
+            <div class="sync-hero">
+              <div>
+                <div class="sync-hero-title">
+                  <span class="sync-dot" id="setSyncDot"></span>
+                  <span id="setSyncTitle">已与本机服务同步</span>
+                </div>
+                <div class="sync-hero-sub" id="setSyncSub">增量合并防覆盖 · 离线可写</div>
+              </div>
+              <button class="pill-btn" onclick="syncWithServer(true)">同步</button>
+            </div>
+            <div class="lan-box">
+              <div>
+                <div style="font-size:11.5px;color:var(--ink-3);margin-bottom:2px;">已适配 GitHub Pages 静态托管（相对路径 + 离线 PWA）</div>
+                <div class="lan-url" id="lanUrlText">本地 / GitHub Pages 通用</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="storage-box">
+              <div class="storage-head">
+                <span>本地空间</span>
+                <span id="storageTotal">0 KB</span>
+              </div>
+              <div class="storage-bar">
+                <div class="bar-text" id="barText" style="width:20%"></div>
+                <div class="bar-media" id="barMedia" style="width:80%"></div>
+              </div>
+              <div class="storage-legend">
+                <span>● 纯文本 <strong id="storageTextSize">0 KB</strong></span>
+                <span>● 压缩图片 <strong id="storageMediaSize">0 KB</strong>（<span id="storageMediaCount">0</span> 张）</span>
+              </div>
+              <div class="storage-note">图片入库前自动压缩为 WebP/JPEG 省空间 · 严禁视频入库</div>
+            </div>
+          </div>
+
+          <div class="settings-group-label">定期备份</div>
+          <div class="settings-card">
+            <div class="settings-row" style="cursor:default;">
+              <div class="row-left">每周日提醒备份</div>
+              <label class="ios-switch">
+                <input type="checkbox" id="weeklyReminderToggle" onchange="toggleWeeklyReminder(this.checked)" />
+                <span class="ios-slider"></span>
+              </label>
+            </div>
+            <button class="settings-row" onclick="exportJSON()">
+              <div class="row-left">一键导出完整备份包（JSON）</div>
+              <div class="row-right">可转存 Google Drive / iCloud / 邮箱 ›</div>
+            </button>
+          </div>
+
+          <div class="settings-group-label">迁移与导出</div>
+          <div class="settings-card">
+            <button class="settings-row" onclick="document.getElementById('flomoInput').click()">
+              <div class="row-left">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                导入 Flomo 归档（HTML）
+              </div>
+              <div class="row-right">›</div>
+            </button>
+            <button class="settings-row" onclick="document.getElementById('onenoteInput').click()">
+              <div class="row-left">
+                <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                导入 OneNote / Markdown 笔记
+              </div>
+              <div class="row-right">›</div>
+            </button>
+            <button class="settings-row" onclick="document.getElementById('jsonRestoreInput').click()">
+              <div class="row-left">
+                <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                从 JSON 备份包合并恢复
+              </div>
+              <div class="row-right">›</div>
+            </button>
+            <button class="settings-row" onclick="exportCSV()">
+              <div class="row-left">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                导出 CSV 表格（Excel / Numbers）
+              </div>
+              <div class="row-right">›</div>
+            </button>
+            <button class="settings-row" onclick="exportMarkdown()">
+              <div class="row-left">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                导出 Markdown 文件夹（Obsidian 兼容）
+              </div>
+              <div class="row-right">›</div>
+            </button>
+          </div>
+          <div style="text-align:center;font-size:12px;color:var(--ink-3);margin-top:16px;">
+            数据完全归个人所有 · 本地优先 + 增量双向合并
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Floating Liquid Glass Composer Dock -->
+  <div class="floating-dock-wrap" id="floatingDock">
+    <div class="floating-dock">
+      <button class="dock-plus" aria-label="添加图片" onclick="openComposer({ pickImage: true })">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button class="dock-trigger" onclick="openComposer()">此刻在想什么…</button>
+      <button class="dock-mic" aria-label="语音记录" onclick="openComposer({ startVoice: true })">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Quick Capture Sheet -->
+  <div class="sheet-backdrop" id="composerBackdrop" onclick="if(event.target===this) closeComposer()">
+    <div class="composer-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <button class="sheet-cancel" onclick="closeComposer()">取消</button>
+        <div class="sheet-title" id="composerTitle">新记录</div>
+        <button class="sheet-save" id="saveEntryBtn" onclick="saveComposerEntry()">存入</button>
+      </div>
+
+      <textarea id="composerInput" class="sheet-textarea" placeholder="想到啥就写或直接用语音说，支持 #标签 …" oninput="onComposerInput()"></textarea>
+
+      <div class="sheet-media-row" id="composerMediaRow"></div>
+
+      <div class="sheet-footer">
+        <div class="cat-selector" id="catSelector">
+          <button class="cat-opt" data-cat="inspiration" onclick="selectComposerCat('inspiration', true)"><span class="cat-dot" style="background:var(--dot-inspiration)"></span>选题灵感</button>
+          <button class="cat-opt" data-cat="food" onclick="selectComposerCat('food', true)"><span class="cat-dot" style="background:var(--dot-food)"></span>饮食</button>
+          <button class="cat-opt active" data-cat="daily" onclick="selectComposerCat('daily', true)"><span class="cat-dot" style="background:var(--dot-daily)"></span>日常</button>
+          <button class="cat-opt" data-cat="note" onclick="selectComposerCat('note', true)"><span class="cat-dot" style="background:var(--dot-note)"></span>笔记</button>
+        </div>
+
+        <button class="voice-btn" id="voiceToggleBtn" onclick="toggleVoiceInput()" title="语音输入">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden File Inputs -->
+  <input type="file" id="imageFileInput" accept="image/*" multiple hidden onchange="handleImageFiles(this.files); this.value='';" />
+  <input type="file" id="flomoInput" accept=".html,.htm" hidden onchange="importFlomoHTML(this.files[0]); this.value='';" />
+  <input type="file" id="onenoteInput" accept=".html,.htm,.md,.txt" multiple hidden onchange="importOneNoteFiles(this.files); this.value='';" />
+  <input type="file" id="jsonRestoreInput" accept=".json" hidden onchange="importJSONBackup(this.files[0]); this.value='';" />
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" src="" alt="" />
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
