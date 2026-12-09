@@ -230,6 +230,8 @@ function switchView(view) {
   document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
   const sec = document.getElementById('view-' + view);
   if (sec) sec.classList.add('active');
+  const vc = document.querySelector('.view-container');
+  if (vc) vc.classList.toggle('wide-workbench', view.startsWith('lifeos-'));
   document.getElementById('segMagazine').classList.toggle('active', view === 'magazine');
   document.getElementById('segStream').classList.toggle('active', view === 'stream');
   document.querySelectorAll('.side-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
@@ -510,6 +512,7 @@ function renderAll() {
   else if (currentView === 'stream') renderStream();
   else if (currentView === 'calendar') renderCalendar();
   else if (currentView === 'settings') renderSettingsStats();
+  else if (currentView.startsWith('lifeos-') && typeof renderLifeOSView === 'function') renderLifeOSView(currentView);
 }
 
 async function openComposer(opts = {}) {

@@ -44,6 +44,30 @@
         </button>
       </nav>
 
+      <div class="side-divider desktop-only"></div>
+      <div class="side-section-title desktop-only" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>MAC 深度工作台</span>
+        <span id="sideLifeosStatus" style="font-size:10.5px;color:var(--ink-3);font-weight:400;">待导入数据</span>
+      </div>
+      <nav class="side-nav desktop-only" style="margin-bottom:20px;">
+        <button class="side-nav-btn" data-view="lifeos-overview" onclick="switchView('lifeos-overview')">
+          <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          LifeOS 趋势总览
+        </button>
+        <button class="side-nav-btn" data-view="lifeos-review" onclick="switchView('lifeos-review')">
+          <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          每日复盘与待办
+        </button>
+        <button class="side-nav-btn" data-view="lifeos-creative" onclick="switchView('lifeos-creative')">
+          <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+          灵感与创作台
+        </button>
+        <button class="side-nav-btn" data-view="lifeos-archive" onclick="switchView('lifeos-archive')">
+          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg>
+          LifeOS 档案库
+        </button>
+      </nav>
+
       <div class="side-section-title">常用标签</div>
       <div class="side-tags" id="sideTags"></div>
 
@@ -262,6 +286,53 @@
             数据完全归个人所有 · 本地优先 + 增量双向合并
           </div>
         </section>
+
+        <!-- Mac-Only LifeOS Workbench Views -->
+        <section id="view-lifeos-overview" class="view-section desktop-only">
+          <div class="lo-page-header">
+            <div>
+              <h1 class="lo-page-title">LifeOS 趋势总览</h1>
+              <div class="lo-page-sub">仅限 Mac 本地深度库 · 与手机端随手记完全物理隔离</div>
+            </div>
+            <div class="lo-btn-row">
+              <button class="pill-btn" onclick="document.getElementById('lifeosImportInput').click()">导入数据包</button>
+              <button class="pill-btn" onclick="exportLifeOSJSON()">导出备份</button>
+              <button class="pill-btn" style="color:var(--ink-3);" onclick="clearLifeOSData()">清空</button>
+            </div>
+          </div>
+          <div id="loOverviewRoot"></div>
+        </section>
+
+        <section id="view-lifeos-review" class="view-section desktop-only">
+          <div class="lo-page-header">
+            <div>
+              <h1 class="lo-page-title">每日复盘与待办</h1>
+              <div class="lo-page-sub">作息、深度工作、精力满意度与下一步行动</div>
+            </div>
+            <button class="pill-btn" onclick="exportLifeOSJSON()">导出备份</button>
+          </div>
+          <div id="loReviewRoot"></div>
+        </section>
+
+        <section id="view-lifeos-creative" class="view-section desktop-only">
+          <div class="lo-page-header">
+            <div>
+              <h1 class="lo-page-title">灵感与创作台</h1>
+              <div class="lo-page-sub">灵感观点库、内容生产流水线、AI 单位成本与导演学习</div>
+            </div>
+          </div>
+          <div id="loCreativeRoot"></div>
+        </section>
+
+        <section id="view-lifeos-archive" class="view-section desktop-only">
+          <div class="lo-page-header">
+            <div>
+              <h1 class="lo-page-title">LifeOS 档案库</h1>
+              <div class="lo-page-sub">每日流水、饮食、随记周报、商务旅行、干支天气与日志规则</div>
+            </div>
+          </div>
+          <div id="loArchiveRoot"></div>
+        </section>
       </main>
     </div>
   </div>
@@ -313,6 +384,7 @@
   <input type="file" id="flomoInput" accept=".html,.htm" hidden onchange="importFlomoHTML(this.files[0]); this.value='';" />
   <input type="file" id="onenoteInput" accept=".html,.htm,.md,.txt" multiple hidden onchange="importOneNoteFiles(this.files); this.value='';" />
   <input type="file" id="jsonRestoreInput" accept=".json" hidden onchange="importJSONBackup(this.files[0]); this.value='';" />
+  <input type="file" id="lifeosImportInput" accept=".json" hidden onchange="importLifeOSJSON(this.files[0]); this.value='';" />
 
   <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
     <img id="lightboxImg" src="" alt="" />
@@ -321,5 +393,6 @@
 
   <script src="./github-sync.js"></script>
   <script src="./app.js"></script>
+  <script src="./lifeos.js"></script>
 </body>
 </html>
