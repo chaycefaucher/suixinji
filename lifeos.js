@@ -68,12 +68,95 @@ function updateLifeOSBadge() {
   }
 }
 
+function loadSheetJSLazy() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    s.onload = () => resolve(window.XLSX);
+    s.onerror = () => reject(new Error('无法加载 Excel 解析组件'));
+    document.head.appendChild(s);
+  });
+}
+
+function parseExcelDateCell(v) {
+  if (typeof v === 'number' && v >= 40000 && v <= 55000) {
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    return d.toISOString().slice(0, 10);
+  }
+  return v == null ? '' : String(v).trim();
+}
+
+function parseSafeNum(v) {
+  if (v == null || v === '') return null;
+  const m = String(v).match(/-?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+}
+
+async function parseLifeOSXLSX(file) {
+  const XLSX = await loadSheetJSLazy();
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const readSheet = (name) => {
+    const ws = wb.Sheets[name];
+    if (!ws) return [];
+    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    return rows.map((r) => {
+      const out = {};
+      for (const [k, v] of Object.entries(r)) {
+        const key = String(k).trim();
+        out[key] = ['日期', '公历日期', '发布日期', '记录日'].includes(key) ? parseExcelDateCell(v) : (v == null ? '' : String(v).trim());
+      }
+      return out;
+    }).filter((r) => Object.values(r).some((x) => x !== ''));
+  };
+
+  const reviews = readSheet('📅每日复盘总表').map((r) => ({
+    date: r['日期'] || '', sleep: r['入睡'] || '', wake: r['起床'] || '', desk: r['到工位'] || '',
+    highlight: r['核心成果'] || '', deep_work: r['深度工作'] || '',
+    energy: parseSafeNum(r['精力(10)']), satisfaction: parseSafeNum(r['满意度(10)']),
+    game: r['游戏'] || '', exercise: r['运动'] || '', reading: r['阅读'] || '', feed: r['Feed/刷手机'] || '', raw: r
+  }));
+  const todos = [
+    ...readSheet('🎯下一步').map((r, i) => ({
+      id: `next-${i + 1}`, source: '下一步', date: r['日期'] || '', priority: r['优先级'] || 'P1',
+      task: r['任务'] || '', goal: r['目标'] || '', criteria: r['验收标准'] || '', note: r['风险/提醒'] || '',
+      status: r['状态'] || '', done: /✅|完成/.test(r['状态'] || '')
+    })),
+    ...readSheet('📅明日待办').map((r, i) => ({
+      id: `todo-${i + 1}`, source: '明日待办', date: r['日期'] || '', priority: r['优先级'] || 'P1',
+      task: r['任务'] || '', goal: r['类别'] || '', criteria: r['预计耗时'] || '', note: r['备注'] || '',
+      status: r['状态'] || '', done: /✅|完成/.test(r['状态'] || '')
+    }))
+  ];
+  return {
+    app: '随心记-LifeOS', version: 1, source_file: file.name, exported_at: new Date().toISOString(),
+    reviews, todos,
+    ideas: readSheet('🧠灵感观点库'), pipeline: readSheet('🎬内容生产流水线'),
+    cadence: readSheet('📈内容节奏'), metrics: readSheet('📊内容数据追踪'),
+    quality: readSheet('🎯内容质量迭代'), directors: readSheet('🎬导演学习库'),
+    logs: readSheet('📒每日流水'), essays: readSheet('✍️随记'), diet: readSheet('🍱饮食记录'),
+    habits: readSheet('🍵健康习惯'), habit_system: readSheet('🧩习惯系统'),
+    screen_weeks: readSheet('📱屏幕时间周报'), app_usage: readSheet('📲App使用明细'),
+    attention: readSheet('🔍注意力分析'), business: readSheet('🤝商务机会'),
+    travel: readSheet('✈️旅行计划'), weather: readSheet('🌦️天气记录'),
+    ganzhi: readSheet('🧭干支观察'), ganzhi_causal: readSheet('🧭命理因果观察'),
+    rules: readSheet('🧾日志规则'), weekly_report: readSheet('🗓️周报_09.10-09.14'),
+    photo_index: readSheet('🖼照片索引')
+  };
+}
+
 async function importLifeOSJSON(file) {
   if (!file) return;
   try {
-    const parsed = JSON.parse(await file.text());
+    let parsed;
+    if (/\.xlsx?$/i.test(file.name)) {
+      showToast('正在浏览器内直接解析 Excel 表格…');
+      parsed = await parseLifeOSXLSX(file);
+    } else {
+      parsed = JSON.parse(await file.text());
+    }
     if (!parsed || (!parsed.reviews && !parsed.logs && !parsed.ideas)) {
-      showToast('不是有效的 LifeOS 数据包');
+      showToast('不是有效的 LifeOS 数据文件');
       return;
     }
     if (!lifeosIdb) lifeosIdb = await openLifeOSDB();
@@ -83,8 +166,8 @@ async function importLifeOSJSON(file) {
     showToast('已导入 Mac 本地 LifeOS 工作台（不影响手机端）');
     if (currentView && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
     else switchView('lifeos-overview');
-  } catch (_) {
-    showToast('解析 JSON 失败，请选择正确的 LifeOS 数据包');
+  } catch (err) {
+    showToast('导入失败：' + (err?.message || '请检查文件格式'));
   }
 }
 

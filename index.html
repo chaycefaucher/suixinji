@@ -384,7 +384,7 @@
   <input type="file" id="flomoInput" accept=".html,.htm" hidden onchange="importFlomoHTML(this.files[0]); this.value='';" />
   <input type="file" id="onenoteInput" accept=".html,.htm,.md,.txt" multiple hidden onchange="importOneNoteFiles(this.files); this.value='';" />
   <input type="file" id="jsonRestoreInput" accept=".json" hidden onchange="importJSONBackup(this.files[0]); this.value='';" />
-  <input type="file" id="lifeosImportInput" accept=".json" hidden onchange="importLifeOSJSON(this.files[0]); this.value='';" />
+  <input type="file" id="lifeosImportInput" accept=".json,.xlsx,.xls" hidden onchange="importLifeOSJSON(this.files[0]); this.value='';" />
 
   <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
     <img id="lightboxImg" src="" alt="" />

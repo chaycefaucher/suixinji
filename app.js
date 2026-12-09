@@ -18,6 +18,7 @@ let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let streamCat = 'all';
 let activeTag = null;
+let streamLimit = 60;
 
 let editingEntryId = null;
 let draftImages = [];
@@ -316,11 +317,13 @@ function jumpMagToday() { magDateStr = toLocalDateStr(new Date()); renderMagazin
 
 function setStreamCat(cat) {
   streamCat = cat;
+  streamLimit = 60;
   document.querySelectorAll('.filter-tab').forEach((b) => b.classList.toggle('active', b.dataset.cat === cat));
   renderStream();
 }
-function filterByTag(tag) { activeTag = tag; if (currentView !== 'stream') switchView('stream'); else renderStream(); }
-function clearTagFilter() { activeTag = null; renderStream(); }
+function filterByTag(tag) { activeTag = tag; streamLimit = 60; if (currentView !== 'stream') switchView('stream'); else renderStream(); }
+function clearTagFilter() { activeTag = null; streamLimit = 60; renderStream(); }
+function loadMoreStream() { streamLimit += 80; renderStream(); }
 
 async function renderStream() {
   const tagBar = document.getElementById('activeTagBar');
@@ -334,9 +337,11 @@ async function renderStream() {
   const container = document.getElementById('streamContainer');
   if (!list.length) { container.innerHTML = `<div class="empty-state">暂无匹配的记录。</div>`; return; }
 
+  const totalCount = list.length;
+  const sliced = list.slice(0, streamLimit);
   const todayStr = toLocalDateStr(new Date());
   const groups = new Map();
-  for (const e of list) {
+  for (const e of sliced) {
     const day = parseEntryDateStr(e.created_at);
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day).push(e);
@@ -378,6 +383,13 @@ async function renderStream() {
       listEl.appendChild(card);
     }
     container.appendChild(groupEl);
+  }
+
+  if (totalCount > streamLimit) {
+    const moreWrap = document.createElement('div');
+    moreWrap.style.cssText = 'text-align:center;margin:18px 0 8px;';
+    moreWrap.innerHTML = `<button class="pill-btn" onclick="loadMoreStream()">加载更多（已显示 ${streamLimit} / ${totalCount} 条）</button>`;
+    container.appendChild(moreWrap);
   }
 
   container.querySelectorAll('img[data-hash]').forEach(async (imgEl) => {
@@ -778,8 +790,18 @@ async function importOneNoteFiles(files) {
 async function importJSONBackup(file) {
   if (!file) return;
   try {
+    showToast('正在导入与整理媒体，请稍候…');
     const data = JSON.parse(await file.text());
     let added = 0;
+    if (data.replace_flomo_imports) {
+      const newIds = new Set((data.entries || []).map((x) => x.id));
+      const nowIso = new Date().toISOString();
+      for (const old of allEntries) {
+        if (old.device === 'flomo-import' && !old.deleted_at && !newIds.has(old.id)) {
+          await idbPut('entries', { ...old, deleted_at: nowIso, updated_at: nowIso });
+        }
+      }
+    }
     if (data.media) {
       for (const [hash, dataUrl] of Object.entries(data.media)) {
         const blob = await (await fetch(dataUrl)).blob();
@@ -792,7 +814,7 @@ async function importJSONBackup(file) {
       if (!existing || (e.updated_at || '') > (existing.updated_at || '')) { await idbPut('entries', e); added++; }
     }
     await loadLocalEntries(); renderAll(); syncWithServer(false);
-    showToast(`已合并恢复 ${added} 条记录`);
+    showToast(`已导入 ${added} 条记录（含图片与规范标签），正在自动同步…`);
   } catch (_) { showToast('备份文件格式无效'); }
 }
 
