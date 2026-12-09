@@ -35,7 +35,18 @@ function lifeosGet(key) {
   });
 }
 
+function isLocalMacApp() {
+  return location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+}
+
 function lifeosPut(key, value) {
+  if (key === 'dataset' && isLocalMacApp()) {
+    fetch('/api/lifeos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: value })
+    }).catch(() => {});
+  }
   return new Promise((resolve, reject) => {
     if (!lifeosIdb) return resolve();
     const tx = lifeosIdb.transaction('store', 'readwrite');
@@ -49,7 +60,20 @@ async function initLifeOS() {
   if (!isDesktopWorkbench()) return;
   try {
     lifeosIdb = await openLifeOSDB();
-    lifeosData = await lifeosGet('dataset');
+    if (isLocalMacApp()) {
+      try {
+        const res = await fetch('/api/lifeos');
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.data) {
+            lifeosData = json.data;
+            const tx = lifeosIdb.transaction('store', 'readwrite');
+            tx.objectStore('store').put({ key: 'dataset', value: lifeosData, updated_at: new Date().toISOString() });
+          }
+        }
+      } catch (_) {}
+    }
+    if (!lifeosData) lifeosData = await lifeosGet('dataset');
     updateLifeOSBadge();
     if (currentView && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
   } catch (err) {

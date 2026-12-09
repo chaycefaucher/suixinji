@@ -129,10 +129,12 @@
         <section id="view-stream" class="view-section">
           <div class="filter-tabs" id="filterTabs">
             <button class="filter-tab active" data-cat="all" onclick="setStreamCat('all')">全部</button>
-            <button class="filter-tab" data-cat="daily" onclick="setStreamCat('daily')">日常</button>
-            <button class="filter-tab" data-cat="food" onclick="setStreamCat('food')">饮食</button>
-            <button class="filter-tab" data-cat="inspiration" onclick="setStreamCat('inspiration')">灵感</button>
+            <button class="filter-tab" data-cat="idea" onclick="setStreamCat('idea')">想法</button>
+            <button class="filter-tab" data-cat="journal" onclick="setStreamCat('journal')">日志</button>
+            <button class="filter-tab" data-cat="secret" onclick="setStreamCat('secret')">密钥</button>
             <button class="filter-tab" data-cat="note" onclick="setStreamCat('note')">笔记</button>
+            <button class="filter-tab" data-cat="life" onclick="setStreamCat('life')">生活</button>
+            <button class="filter-tab" data-cat="topic" onclick="setStreamCat('topic')">选题</button>
           </div>
           <div class="active-tag-bar" id="activeTagBar">
             <span id="activeTagLabel">筛选标签</span>
@@ -379,8 +381,8 @@
           </button>
           <span class="tool-sep"></span>
           <button class="cat-cycle-pill" id="catCycleBtn" onclick="cycleComposerCat()" title="轻点切换分类">
-            <span class="cat-dot" id="catCycleDot" style="background:var(--dot-daily)"></span>
-            <span id="catCycleLabel">日常</span>
+            <span class="cat-dot" id="catCycleDot" style="background:var(--dot-idea)"></span>
+            <span id="catCycleLabel">想法</span>
           </button>
         </div>
 

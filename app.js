@@ -1,11 +1,19 @@
 const DB_NAME = 'suixinji_local_db';
 const DB_VERSION = 1;
 const CATS = {
-  inspiration: { label: '选题灵感', color: 'var(--dot-inspiration)' },
-  food:        { label: '饮食',     color: 'var(--dot-food)' },
-  daily:       { label: '日常',     color: 'var(--dot-daily)' },
-  note:        { label: '笔记',     color: 'var(--dot-note)' }
+  idea:    { label: '想法', color: 'var(--dot-idea)' },
+  journal: { label: '日志', color: 'var(--dot-journal)' },
+  secret:  { label: '密钥', color: 'var(--dot-secret)' },
+  note:    { label: '笔记', color: 'var(--dot-note)' },
+  life:    { label: '生活', color: 'var(--dot-life)' },
+  topic:   { label: '选题', color: 'var(--dot-topic)' }
 };
+function normalizeCat(cat) {
+  if (CATS[cat]) return cat;
+  if (cat === 'inspiration') return 'topic';
+  if (cat === 'daily' || cat === 'food') return 'life';
+  return 'idea';
+}
 const WEEKDAYS = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
 
 let idb = null;
@@ -22,7 +30,7 @@ let streamLimit = 60;
 
 let editingEntryId = null;
 let draftImages = [];
-let composerCat = 'daily';
+let composerCat = 'idea';
 let composerCatLocked = false;
 let speechRec = null;
 let isRecording = false;
@@ -133,10 +141,12 @@ function extractTags(text) {
 
 function autoClassify(text) {
   const t = (text || '').toLowerCase();
-  if (/(#选题|#灵感|选题|脚本|爆款|视频|口播|标题|开头|选题灵感|商业|案例|内容|涨粉|创意|构思)/.test(t)) return 'inspiration';
-  if (/(#饮食|早饭|早餐|午饭|午餐|晚饭|晚餐|夜宵|吃了|火锅|咖啡|美式|拿铁|奶茶|外卖|烤肉|烧烤|面条|米饭|汤|水果|轻食|餐厅)/.test(t)) return 'food';
-  if (/(#笔记|#待办|待办|todo|清单|书摘|摘录|复盘|架构|方案|流程|总结|备忘|方法论|知识点)/.test(t)) return 'note';
-  return 'daily';
+  if (/(#密钥|密钥|密码|token|api[_\s-]?key|secret|验证码|账号密码)/.test(t)) return 'secret';
+  if (/(#选题|选题|脚本|爆款|视频|口播|标题|开头|涨粉)/.test(t)) return 'topic';
+  if (/(#日志|日志|复盘|今日总结|周报|月报|打卡)/.test(t)) return 'journal';
+  if (/(#笔记|书摘|摘录|架构|方案|流程|方法论|知识点|备忘)/.test(t)) return 'note';
+  if (/(#生活|#饮食|早饭|早餐|午饭|午餐|晚饭|晚餐|吃了|火锅|咖啡|奶茶|外卖|散步|运动|旅行)/.test(t)) return 'life';
+  return 'idea';
 }
 
 function formatBytes(bytes) {
@@ -279,7 +289,7 @@ async function renderMagazine() {
   }
 
   tlEl.innerHTML = dayEntries.map((e) => {
-    const c = CATS[e.category] || CATS.daily;
+    const c = CATS[normalizeCat(e.category)];
     const long = isLongText(e.content);
     return `
       <article class="mag-entry" ${long ? `style="cursor:pointer" onclick="openReader('${e.id}')"` : ''}>
@@ -333,7 +343,7 @@ async function renderStream() {
   else tagBar.classList.remove('show');
 
   let list = activeEntries();
-  if (streamCat !== 'all') list = list.filter((e) => e.category === streamCat);
+  if (streamCat !== 'all') list = list.filter((e) => normalizeCat(e.category) === streamCat);
   if (activeTag) list = list.filter((e) => (e.tags || []).includes(activeTag) || (e.content || '').includes('#' + activeTag));
 
   const container = document.getElementById('streamContainer');
@@ -359,7 +369,7 @@ async function renderStream() {
     const listEl = groupEl.querySelector('.stream-list');
 
     for (const e of items) {
-      const c = CATS[e.category] || CATS.daily;
+      const c = CATS[normalizeCat(e.category)];
       const imgs = e.images || [];
       const long = isLongText(e.content);
       const card = document.createElement('article');
@@ -468,7 +478,7 @@ async function renderCalendar() {
 
   const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
   document.getElementById('statMonth').textContent = entries.filter((e) => parseEntryDateStr(e.created_at).startsWith(monthPrefix)).length;
-  document.getElementById('statInsp').textContent = entries.filter((e) => e.category === 'inspiration').length;
+  document.getElementById('statInsp').textContent = entries.filter((e) => normalizeCat(e.category) === 'topic').length;
 
   let streak = 0;
   const cur = new Date();
@@ -491,10 +501,10 @@ function renderSearchResults() {
   const def = document.getElementById('calendarDefaultBox');
   if (!q) { box.innerHTML = ''; def.style.display = 'block'; return; }
   def.style.display = 'none';
-  const matches = activeEntries().filter((e) => (e.content || '').toLowerCase().includes(q) || (CATS[e.category]?.label || '').includes(q));
+  const matches = activeEntries().filter((e) => (e.content || '').toLowerCase().includes(q) || (CATS[normalizeCat(e.category)]?.label || '').includes(q));
   if (!matches.length) { box.innerHTML = `<div class="empty-state">没有找到包含 “${escapeHTML(q)}” 的记录</div>`; return; }
   box.innerHTML = matches.map((e) => {
-    const c = CATS[e.category] || CATS.daily;
+    const c = CATS[normalizeCat(e.category)];
     return `<article class="stream-card" style="margin-bottom:10px;cursor:pointer;" onclick="magDateStr='${parseEntryDateStr(e.created_at)}';switchView('magazine');"><div class="card-top"><div class="card-meta-left"><span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span><span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span></div></div><div class="card-text">${renderRichText(e.content)}</div></article>`;
   }).join('');
 }
@@ -532,7 +542,7 @@ function renderAll() {
   else if (currentView.startsWith('lifeos-') && typeof renderLifeOSView === 'function') renderLifeOSView(currentView);
 }
 
-const CAT_KEYS = ['daily', 'inspiration', 'note', 'food'];
+const CAT_KEYS = ['idea', 'journal', 'secret', 'note', 'life', 'topic'];
 const SUCCESS_QUOTES = ['记录改变世界', '日积月累，终成大事'];
 let _audioCtx = null;
 
@@ -621,7 +631,7 @@ function autoFormatReaderBody(text, skipFirstLine) {
 async function openReader(id) {
   const e = allEntries.find((x) => x.id === id);
   if (!e) return;
-  const c = CATS[e.category] || CATS.daily;
+  const c = CATS[normalizeCat(e.category)];
   const { title, usedFirstLine } = smartExtractTitle(e.content || '');
   document.getElementById('readerTopMeta').textContent = `${c.label} · ${(e.content || '').length} 字`;
   document.getElementById('readerEditBtn').onclick = () => { closeReader(); openComposer({ editId: e.id }); };
@@ -703,7 +713,7 @@ async function openComposer(opts = {}) {
     if (entry) {
       if (hint) hint.style.display = 'block';
       input.value = entry.content || '';
-      selectComposerCat(entry.category || 'daily', true);
+      selectComposerCat(normalizeCat(entry.category), true);
       for (const im of (entry.images || [])) {
         const url = await getMediaObjectURL(im.hash);
         if (url) draftImages.push({ ...im, url, existing: true });
@@ -712,7 +722,7 @@ async function openComposer(opts = {}) {
   } else {
     if (hint) hint.style.display = 'none';
     input.value = '';
-    selectComposerCat('daily', false);
+    selectComposerCat('idea', false);
   }
   renderComposerMedia();
   updateSendReadyUI();
@@ -741,9 +751,10 @@ function onComposerInput() {
 }
 
 function selectComposerCat(cat, lock) {
-  composerCat = cat;
+  const norm = normalizeCat(cat);
+  composerCat = norm;
   if (lock) composerCatLocked = true;
-  const c = CATS[cat] || CATS.daily;
+  const c = CATS[norm];
   const dot = document.getElementById('catCycleDot');
   const lbl = document.getElementById('catCycleLabel');
   if (dot) dot.style.background = c.color;
@@ -891,31 +902,39 @@ async function fetchServerInfo() {
 }
 
 async function syncWithServer(manual = false) {
-  if (typeof getGitHubConfig === 'function') {
-    const gh = getGitHubConfig();
-    if (gh.repo && gh.key) return runGitHubBidirectionalSync(gh, manual);
+  const isLocal = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+  const gh = (typeof getGitHubConfig === 'function') ? getGitHubConfig() : null;
+  const hasGH = Boolean(gh && gh.repo && gh.key);
+
+  if (isLocal) {
+    try {
+      setSyncUI('syncing', '本地磁盘同步中…');
+      const allMedia = await idbGetAll('media');
+      const res = await fetch('./api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entries: allEntries, media_hashes: allMedia.map((m) => m.hash) })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        for (const e of (data.entries || [])) await idbPut('entries', e);
+        for (const hash of (data.need_upload || [])) {
+          const rec = await idbGet('media', hash);
+          if (rec && rec.blob) await fetch(`./api/media/${hash}`, { method: 'POST', headers: { 'Content-Type': rec.mime || 'image/webp' }, body: rec.blob });
+        }
+        for (const hash of (data.need_download || [])) await getMediaObjectURL(hash);
+        await loadLocalEntries();
+        renderAll();
+        setSyncUI('synced', '本机磁盘已同步');
+        if (!hasGH && manual) showToast('本机磁盘双向同步完成');
+      }
+    } catch (_) {}
   }
-  setSyncUI('syncing', '同步中…');
-  try {
-    const allMedia = await idbGetAll('media');
-    const res = await fetch('./api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: allEntries, media_hashes: allMedia.map((m) => m.hash) })
-    });
-    if (!res.ok) throw new Error('sync failed');
-    const data = await res.json();
-    for (const e of (data.entries || [])) await idbPut('entries', e);
-    for (const hash of (data.need_upload || [])) {
-      const rec = await idbGet('media', hash);
-      if (rec && rec.blob) await fetch(`./api/media/${hash}`, { method: 'POST', headers: { 'Content-Type': rec.mime || 'image/webp' }, body: rec.blob });
-    }
-    for (const hash of (data.need_download || [])) await getMediaObjectURL(hash);
-    await loadLocalEntries();
-    renderAll();
-    setSyncUI('synced', '本地已同步');
-    if (manual) showToast('双向同步完成');
-  } catch (_) {
+
+  if (hasGH) {
+    return runGitHubBidirectionalSync(gh, manual);
+  }
+  if (!isLocal) {
     setSyncUI('offline', '离线本地');
     if (manual) showToast('请在同步页填入 GitHub 私有仓库与 Token 开启双端同步');
   }
@@ -956,7 +975,7 @@ async function exportJSON() {
 function exportCSV() {
   const header = ['日期', '时间', '分类', '标签', '内容', '图片数', '设备'];
   const rows = activeEntries().map((e) => [
-    parseEntryDateStr(e.created_at), formatHHMM(e.created_at), CATS[e.category]?.label || '日常',
+    parseEntryDateStr(e.created_at), formatHHMM(e.created_at), CATS[normalizeCat(e.category)]?.label || '想法',
     (e.tags || []).map((t) => '#' + t).join(' '), (e.content || '').replace(/\r?\n/g, ' '), (e.images || []).length, e.device || ''
   ]);
   const csv = '\uFEFF' + [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -969,7 +988,7 @@ async function exportMarkdown() {
     const res = await fetch('/api/export/markdown.zip');
     if (res.ok) { downloadBlob(await res.blob(), `随心记-Markdown-${toLocalDateStr(new Date())}.zip`); showToast('已导出 Markdown 压缩包'); return; }
   } catch (_) {}
-  const md = activeEntries().map((e) => `## ${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)} · ${CATS[e.category]?.label || '日常'}\n\n${e.content}\n`).join('\n---\n\n');
+  const md = activeEntries().map((e) => `## ${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)} · ${CATS[normalizeCat(e.category)]?.label || '想法'}\n\n${e.content}\n`).join('\n---\n\n');
   downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `随心记-${toLocalDateStr(new Date())}.md`);
   showToast('已离线导出 Markdown 文件');
 }
