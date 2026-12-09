@@ -280,20 +280,22 @@ async function renderMagazine() {
 
   tlEl.innerHTML = dayEntries.map((e) => {
     const c = CATS[e.category] || CATS.daily;
+    const long = isLongText(e.content);
     return `
-      <article class="mag-entry">
+      <article class="mag-entry" ${long ? `style="cursor:pointer" onclick="openReader('${e.id}')"` : ''}>
         <span class="mag-entry-dot" style="background:${c.color}"></span>
         <div class="mag-entry-meta">
           <div class="mag-entry-left">
             <span class="entry-time">${formatHHMM(e.created_at)}</span>
             <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span>
           </div>
-          <div class="card-actions">
+          <div class="card-actions" onclick="event.stopPropagation()">
             <button onclick="openComposer({ editId: '${e.id}' })">编辑</button>
             <button onclick="deleteEntry('${e.id}')">删除</button>
           </div>
         </div>
-        <div class="mag-entry-text">${renderRichText(e.content)}</div>
+        <div class="mag-entry-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div>
+        ${long ? `<div class="card-expand-row"><button class="expand-btn" onclick="event.stopPropagation(); openReader('${e.id}')">展开</button><span class="char-hint">${(e.content || '').length} 字</span></div>` : ''}
       </article>
     `;
   }).join('');
@@ -359,26 +361,29 @@ async function renderStream() {
     for (const e of items) {
       const c = CATS[e.category] || CATS.daily;
       const imgs = e.images || [];
+      const long = isLongText(e.content);
       const card = document.createElement('article');
-      card.className = 'stream-card';
-      const singleThumbHtml = imgs.length === 1 ? `<img class="card-thumb" data-hash="${imgs[0].hash}" alt="" />` : '';
-      const multiImgsHtml = imgs.length > 1 ? `<div class="card-multi-imgs">${imgs.map((im) => `<img data-hash="${im.hash}" alt="" />`).join('')}</div>` : '';
+      card.className = 'stream-card' + (long ? ' is-long' : '');
+      if (long) card.onclick = () => openReader(e.id);
+      const singleThumbHtml = imgs.length === 1 ? `<img class="card-thumb" data-hash="${imgs[0].hash}" alt="" onclick="event.stopPropagation()" />` : '';
+      const multiImgsHtml = imgs.length > 1 ? `<div class="card-multi-imgs" onclick="event.stopPropagation()">${imgs.map((im) => `<img data-hash="${im.hash}" alt="" />`).join('')}</div>` : '';
       card.innerHTML = `
         <div class="card-top">
           <div class="card-meta-left">
             <span>${formatHHMM(e.created_at)}</span>
             <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span>
           </div>
-          <div class="card-actions">
+          <div class="card-actions" onclick="event.stopPropagation()">
             <button onclick="openComposer({ editId: '${e.id}' })">编辑</button>
             <button onclick="deleteEntry('${e.id}')">删除</button>
           </div>
         </div>
         <div class="card-body">
-          <div class="card-text">${renderRichText(e.content)}</div>
+          <div class="card-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div>
           ${singleThumbHtml}
         </div>
         ${multiImgsHtml}
+        ${long ? `<div class="card-expand-row"><button class="expand-btn" onclick="event.stopPropagation(); openReader('${e.id}')">展开</button><span class="char-hint">${(e.content || '').length} 字</span></div>` : ''}
       `;
       listEl.appendChild(card);
     }
@@ -527,15 +532,176 @@ function renderAll() {
   else if (currentView.startsWith('lifeos-') && typeof renderLifeOSView === 'function') renderLifeOSView(currentView);
 }
 
+const CAT_KEYS = ['daily', 'inspiration', 'note', 'food'];
+const SUCCESS_QUOTES = ['记录改变世界', '日积月累，终成大事'];
+let _audioCtx = null;
+
+function playSuccessChime() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!_audioCtx) _audioCtx = new AC();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume();
+    const now = _audioCtx.currentTime;
+    const notes = [523.25, 783.99]; // C5 -> G5 crisp warm chime
+    notes.forEach((freq, i) => {
+      const osc = _audioCtx.createOscillator();
+      const gain = _audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.085);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.085);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.085 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.085 + 0.26);
+      osc.connect(gain);
+      gain.connect(_audioCtx.destination);
+      osc.start(now + i * 0.085);
+      osc.stop(now + i * 0.085 + 0.28);
+    });
+  } catch (_) {}
+}
+
+function isLongText(text) {
+  const t = (text || '').trim();
+  return t.length > 130 || t.split('\n').length > 5;
+}
+
+function smartExtractTitle(text) {
+  const clean = (text || '').replace(/#([\u4e00-\u9fa5\w\-/]+)/g, '').trim();
+  const lines = clean.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return '随心记录';
+  const first = lines[0];
+  if (first.length <= 36 && lines.length > 1 && !/[├└|]/.test(first)) {
+    return { title: first, usedFirstLine: true };
+  }
+  // Try extracting concise topic from structured or long prose
+  let candidate = first.split(/[。！？；|├]/)[0].trim();
+  candidate = candidate.replace(/^(你现在是|请你|请|关于|今天|刚才|突然觉得|其实)/, '').trim();
+  if (candidate.length > 26) {
+    const commaSplit = candidate.split(/[，,：:]/).filter((s) => s.trim().length >= 6);
+    if (commaSplit.length) candidate = commaSplit[0].trim();
+  }
+  if (candidate.length > 28) candidate = candidate.slice(0, 26) + '…';
+  return { title: candidate || first.slice(0, 24), usedFirstLine: false };
+}
+
+function autoFormatReaderBody(text, skipFirstLine) {
+  let raw = (text || '').trim();
+  let rawLines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (skipFirstLine && rawLines.length > 1) rawLines = rawLines.slice(1);
+  const blocks = [];
+  for (const line of rawLines) {
+    // Handle structured delimiter lines like ├ or |
+    if ((line.match(/[├└|]/g) || []).length >= 3) {
+      const parts = line.split(/[|｜]+/).map((s) => s.replace(/^[├└\s]+/, '').trim()).filter(Boolean);
+      blocks.push(`<div class="reader-struct-block">${parts.map((p) => `<div class="reader-struct-line">${renderRichText(p)}</div>`).join('')}</div>`);
+      continue;
+    }
+    // Auto-break dense long paragraphs (>110 chars) into breathable 2-sentence paragraphs
+    if (line.length > 110) {
+      const sentences = line.match(/[^。！？；]+[。！？；]?/g) || [line];
+      let buf = '';
+      let count = 0;
+      for (const s of sentences) {
+        buf += s;
+        count++;
+        if (count >= 2 || buf.length >= 95) {
+          blocks.push(`<p>${renderRichText(buf.trim())}</p>`);
+          buf = '';
+          count = 0;
+        }
+      }
+      if (buf.trim()) blocks.push(`<p>${renderRichText(buf.trim())}</p>`);
+    } else {
+      blocks.push(`<p>${renderRichText(line)}</p>`);
+    }
+  }
+  return blocks.join('');
+}
+
+async function openReader(id) {
+  const e = allEntries.find((x) => x.id === id);
+  if (!e) return;
+  const c = CATS[e.category] || CATS.daily;
+  const { title, usedFirstLine } = smartExtractTitle(e.content || '');
+  document.getElementById('readerTopMeta').textContent = `${c.label} · ${(e.content || '').length} 字`;
+  document.getElementById('readerEditBtn').onclick = () => { closeReader(); openComposer({ editId: e.id }); };
+
+  let imgHtml = '';
+  if ((e.images || []).length) {
+    const urls = [];
+    for (const im of e.images) {
+      const u = await getMediaObjectURL(im.hash);
+      if (u) urls.push(u);
+    }
+    if (urls.length) {
+      imgHtml = `<div class="reader-images">${urls.map((u) => `<img src="${u}" onclick="openLightbox('${u}')" alt="" />`).join('')}</div>`;
+    }
+  }
+
+  const tagsHtml = (e.tags || []).length
+    ? (e.tags || []).map((t) => `<span class="tag-link" onclick="closeReader(); filterByTag('${escapeHTML(t)}')">#${escapeHTML(t)}</span>`).join('  ')
+    : '随心记长文阅读';
+
+  document.getElementById('readerScroll').innerHTML = `
+    <div class="reader-meta-line">
+      <span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span>
+      <span>·</span>
+      <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span>
+    </div>
+    <h1 class="reader-lead-title">${escapeHTML(title)}</h1>
+    ${imgHtml}
+    <div class="reader-body">${autoFormatReaderBody(e.content || '', usedFirstLine)}</div>
+    <div class="reader-footer-tags">
+      <span>${tagsHtml}</span>
+      <span>共 ${(e.content || '').length} 字</span>
+    </div>
+  `;
+  document.getElementById('readerOverlay').classList.add('open');
+}
+
+function closeReader() {
+  document.getElementById('readerOverlay').classList.remove('open');
+}
+
+function syncComposerViewport() {
+  const bd = document.getElementById('composerBackdrop');
+  if (!bd) return;
+  if (window.visualViewport && bd.classList.contains('open')) {
+    bd.style.height = window.visualViewport.height + 'px';
+    bd.style.top = window.visualViewport.offsetTop + 'px';
+  } else {
+    bd.style.height = '';
+    bd.style.top = '';
+  }
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncComposerViewport);
+  window.visualViewport.addEventListener('scroll', syncComposerViewport);
+}
+
+function updateSendReadyUI() {
+  const btn = document.getElementById('saveEntryBtn');
+  const inp = document.getElementById('composerInput');
+  if (!btn || !inp) return;
+  const ready = inp.value.trim().length > 0 || draftImages.length > 0;
+  btn.classList.toggle('ready', ready);
+}
+
 async function openComposer(opts = {}) {
   editingEntryId = opts.editId || null;
   draftImages = [];
   composerCatLocked = false;
   const input = document.getElementById('composerInput');
+  const hint = document.getElementById('composerEditHint');
+  const card = document.getElementById('flomoCard');
+  const sendBtn = document.getElementById('saveEntryBtn');
+  if (card) card.classList.remove('sending');
+  if (sendBtn) sendBtn.classList.remove('launching');
+
   if (editingEntryId) {
     const entry = allEntries.find((e) => e.id === editingEntryId);
     if (entry) {
-      document.getElementById('composerTitle').textContent = '编辑记录';
+      if (hint) hint.style.display = 'block';
       input.value = entry.content || '';
       selectComposerCat(entry.category || 'daily', true);
       for (const im of (entry.images || [])) {
@@ -544,45 +710,93 @@ async function openComposer(opts = {}) {
       }
     }
   } else {
-    document.getElementById('composerTitle').textContent = '新记录';
+    if (hint) hint.style.display = 'none';
     input.value = '';
     selectComposerCat('daily', false);
   }
   renderComposerMedia();
+  updateSendReadyUI();
   document.getElementById('composerBackdrop').classList.add('open');
+  syncComposerViewport();
   setTimeout(() => {
     input.focus();
     if (opts.pickImage) document.getElementById('imageFileInput').click();
     if (opts.startVoice) toggleVoiceInput();
-  }, 80);
+  }, 70);
 }
 
-function closeComposer() { stopVoiceInput(); document.getElementById('composerBackdrop').classList.remove('open'); }
-function onComposerInput() { if (!composerCatLocked) selectComposerCat(autoClassify(document.getElementById('composerInput').value), false); }
+function closeComposer() {
+  stopVoiceInput();
+  const bd = document.getElementById('composerBackdrop');
+  bd.classList.remove('open');
+  bd.style.height = '';
+  bd.style.top = '';
+  document.getElementById('quickTagBar')?.classList.remove('open');
+  document.getElementById('quickTagBtn')?.classList.remove('active');
+}
+
+function onComposerInput() {
+  if (!composerCatLocked) selectComposerCat(autoClassify(document.getElementById('composerInput').value), false);
+  updateSendReadyUI();
+}
+
 function selectComposerCat(cat, lock) {
   composerCat = cat;
   if (lock) composerCatLocked = true;
-  document.querySelectorAll('#catSelector .cat-opt').forEach((b) => b.classList.toggle('active', b.dataset.cat === cat));
+  const c = CATS[cat] || CATS.daily;
+  const dot = document.getElementById('catCycleDot');
+  const lbl = document.getElementById('catCycleLabel');
+  if (dot) dot.style.background = c.color;
+  if (lbl) lbl.textContent = c.label;
+}
+
+function cycleComposerCat() {
+  const next = CAT_KEYS[(CAT_KEYS.indexOf(composerCat) + 1) % CAT_KEYS.length];
+  selectComposerCat(next, true);
+}
+
+function toggleQuickTagBar() {
+  const bar = document.getElementById('quickTagBar');
+  const btn = document.getElementById('quickTagBtn');
+  if (!bar) return;
+  const isOpen = bar.classList.toggle('open');
+  if (btn) btn.classList.toggle('active', isOpen);
+}
+
+function insertQuickTag(tag) {
+  const inp = document.getElementById('composerInput');
+  if (!inp) return;
+  const sep = inp.value && !/[\s\n]$/.test(inp.value) ? ' ' : '';
+  inp.value += `${sep}#${tag} `;
+  inp.focus();
+  onComposerInput();
 }
 
 function renderComposerMedia() {
-  document.getElementById('composerMediaRow').innerHTML = draftImages.map((img, idx) => `
+  const row = document.getElementById('composerMediaRow');
+  if (!row) return;
+  row.classList.toggle('has-items', draftImages.length > 0);
+  row.innerHTML = draftImages.map((img, idx) => `
     <div class="draft-img-item">
       <img src="${img.url}" alt="" />
-      <span class="draft-img-badge">${img.mime.includes('webp') ? 'WebP' : 'JPG'} · ${img.size_kb}KB</span>
       <button class="draft-img-remove" onclick="removeDraftImg(${idx})">×</button>
     </div>
-  `).join('') + `
-    <button class="add-img-tile" onclick="document.getElementById('imageFileInput').click()" title="添加并压缩图片">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>
-  `;
+  `).join('');
+  updateSendReadyUI();
 }
 function removeDraftImg(idx) { draftImages.splice(idx, 1); renderComposerMedia(); }
 
 async function saveComposerEntry() {
   const text = (document.getElementById('composerInput').value || '').trim();
   if (!text && !draftImages.length) { showToast('先写点什么或添加一张照片吧'); return; }
+
+  // Trigger chime & launch animation immediately inside user gesture
+  playSuccessChime();
+  const card = document.getElementById('flomoCard');
+  const sendBtn = document.getElementById('saveEntryBtn');
+  if (sendBtn) sendBtn.classList.add('launching');
+  if (card) card.classList.add('sending');
+
   const imageMetas = [];
   for (const img of draftImages) {
     if (img.blob) {
@@ -593,17 +807,22 @@ async function saveComposerEntry() {
   }
   const nowIso = new Date().toISOString();
   const device = /iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'iphone' : 'mac';
+  const wasEdit = Boolean(editingEntryId);
   const entry = editingEntryId
     ? { ...allEntries.find((e) => e.id === editingEntryId), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
     : { id: genId(), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, created_at: nowIso, updated_at: nowIso, deleted_at: null };
 
   await idbPut('entries', entry);
   await loadLocalEntries();
-  if (!editingEntryId) magDateStr = toLocalDateStr(new Date());
-  closeComposer();
-  renderAll();
-  showToast(editingEntryId ? '已更新' : '已存入随心记');
-  syncWithServer(false);
+  if (!wasEdit) magDateStr = toLocalDateStr(new Date());
+
+  const quote = wasEdit ? '已更新记录' : SUCCESS_QUOTES[Math.floor(Math.random() * SUCCESS_QUOTES.length)];
+  setTimeout(() => {
+    closeComposer();
+    renderAll();
+    showToast(quote);
+    syncWithServer(false);
+  }, 420);
 }
 
 async function deleteEntry(id) {

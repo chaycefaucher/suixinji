@@ -7,6 +7,7 @@
   --ink-3: #A19B91;
   --hairline: rgba(26, 25, 23, 0.08);
   --hairline-strong: rgba(26, 25, 23, 0.14);
+  --accent: #D97745;
   --dot-inspiration: #B8734B;
   --dot-food: #C87D55;
   --dot-daily: #6E8B74;
@@ -289,58 +290,168 @@ html, body {
   color: var(--ink-3); font-family: var(--font-sans); cursor: text; padding: 8px 4px;
 }
 
+/* ==================== Long-Text Folding & Editorial Reader ==================== */
+.stream-card.is-long { cursor: pointer; transition: transform 0.15s ease; }
+.stream-card.is-long:active { transform: scale(0.992); }
+.card-text.clamped, .mag-entry-text.clamped {
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+.card-expand-row { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; }
+.expand-btn {
+  border: none; background: transparent; padding: 2px 0; color: var(--accent);
+  font-size: 13.5px; font-weight: 500; cursor: pointer; font-family: var(--font-sans);
+}
+.char-hint { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.reader-overlay {
+  position: fixed; inset: 0; z-index: 105; background: var(--bg);
+  display: none; flex-direction: column;
+  animation: readerSlideIn 0.24s cubic-bezier(0.2, 0.85, 0.3, 1);
+}
+.reader-overlay.open { display: flex; }
+@keyframes readerSlideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+.reader-topbar {
+  padding: calc(var(--safe-top) + 12px) 18px 12px;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 0.5px solid var(--hairline);
+  background: rgba(250, 248, 245, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+.reader-back, .reader-edit-btn {
+  border: none; background: transparent; color: var(--ink); font-size: 15px; font-weight: 500;
+  cursor: pointer; padding: 4px 6px; font-family: var(--font-sans);
+}
+.reader-edit-btn { color: var(--ink-2); font-size: 14px; }
+.reader-top-meta { font-size: 13px; color: var(--ink-3); }
+.reader-scroll {
+  flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 26px 24px calc(54px + var(--safe-bottom));
+  max-width: 660px; width: 100%; margin: 0 auto;
+}
+.reader-meta-line {
+  display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3);
+  margin-bottom: 14px; font-variant-numeric: tabular-nums;
+}
+.reader-lead-title {
+  font-family: var(--font-serif); font-size: 22px; font-weight: 600;
+  line-height: 1.48; letter-spacing: -0.01em; color: var(--ink); margin: 0 0 22px;
+}
+.reader-images { display: grid; gap: 10px; margin-bottom: 22px; }
+.reader-images img { width: 100%; max-height: 360px; object-fit: cover; border-radius: 16px; cursor: zoom-in; }
+.reader-body p {
+  font-size: 16.5px; line-height: 1.92; letter-spacing: 0.015em;
+  color: #262421; margin: 0 0 16px; word-break: break-word;
+}
+.reader-struct-block {
+  background: var(--surface); border: 0.5px solid var(--hairline); border-radius: 14px;
+  padding: 12px 15px; margin: 14px 0 18px; display: flex; flex-direction: column; gap: 7px;
+}
+.reader-struct-line { font-size: 14.5px; line-height: 1.7; color: var(--ink); }
+.reader-footer-tags {
+  margin-top: 28px; padding-top: 16px; border-top: 0.5px solid var(--hairline);
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+  font-size: 12.5px; color: var(--ink-3);
+}
+
+/* ==================== Flomo-Style Centered Floating Composer ==================== */
 .sheet-backdrop {
-  position: fixed; inset: 0; z-index: 80; background: rgba(26, 25, 23, 0.24);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  display: none; align-items: flex-end; justify-content: center;
+  position: fixed; inset: 0; z-index: 90; background: rgba(20, 19, 17, 0.36);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  display: none; align-items: center; justify-content: center; padding: 16px;
 }
 .sheet-backdrop.open { display: flex; }
-.composer-sheet {
-  width: 100%; max-width: 600px; background: rgba(252, 251, 249, 0.96);
-  border-radius: 26px 26px 0 0; border-top: 0.5px solid rgba(255, 255, 255, 0.9);
-  padding: 10px 20px calc(18px + var(--safe-bottom));
-  box-shadow: 0 -10px 40px rgba(26, 25, 23, 0.12);
-  animation: slideUp 0.24s cubic-bezier(0.2, 0.85, 0.3, 1);
+.flomo-card {
+  width: 100%; max-width: 480px; background: rgba(255, 254, 252, 0.97);
+  border-radius: 24px; border: 0.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 22px 58px rgba(20, 18, 15, 0.22), 0 2px 8px rgba(20, 18, 15, 0.08);
+  padding: 10px 16px 14px; display: flex; flex-direction: column;
+  transform-origin: center center;
+  animation: flomoPopIn 0.22s cubic-bezier(0.2, 0.85, 0.3, 1);
 }
-@keyframes slideUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-.sheet-handle { width: 36px; height: 4px; border-radius: 999px; background: rgba(26, 25, 23, 0.14); margin: 0 auto 12px; }
-.sheet-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 0.5px solid var(--hairline); }
-.sheet-cancel { border: none; background: transparent; color: var(--ink-2); font-size: 14.5px; cursor: pointer; padding: 4px 2px; }
-.sheet-title { font-size: 15px; font-weight: 600; }
-.sheet-save { border: none; background: var(--ink); color: #FFF; padding: 6px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
-.sheet-textarea {
-  width: 100%; min-height: 132px; border: none; outline: none; resize: none; background: transparent;
-  font-family: var(--font-sans); font-size: 16px; line-height: 1.7; color: var(--ink); padding: 14px 0 10px;
+.flomo-card.sending {
+  animation: flomoCardSend 0.48s cubic-bezier(0.3, 0.72, 0, 1) forwards;
 }
-.sheet-textarea::placeholder { color: var(--ink-3); }
+@keyframes flomoPopIn { from { opacity: 0; transform: scale(0.93) translateY(16px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes flomoCardSend {
+  0% { opacity: 1; transform: scale(1) translate(0, 0); }
+  22% { opacity: 1; transform: scale(0.97) translate(-4px, 5px); }
+  100% { opacity: 0; transform: scale(0.84) translate(46px, -68px); }
+}
+.flomo-handle { width: 34px; height: 3.5px; border-radius: 999px; background: rgba(26, 25, 23, 0.14); margin: 0 auto 10px; }
+.flomo-edit-hint { font-size: 11.5px; color: var(--accent); text-align: center; margin: -4px 0 6px; font-weight: 500; }
+.flomo-textarea {
+  width: 100%; min-height: 128px; max-height: 36vh; border: none; outline: none; resize: none;
+  background: transparent; font-family: var(--font-sans); font-size: 16px; line-height: 1.72;
+  color: var(--ink); caret-color: var(--accent); padding: 2px 2px 8px;
+}
+.flomo-textarea::placeholder { color: var(--ink-3); }
 
-.sheet-media-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.draft-img-item { position: relative; width: 82px; height: 82px; border-radius: 12px; overflow: hidden; background: #ECE8E1; }
+.flomo-media-strip { display: none; gap: 8px; flex-wrap: wrap; padding: 4px 0 10px; }
+.flomo-media-strip.has-items { display: flex; }
+.draft-img-item { position: relative; width: 48px; height: 48px; border-radius: 10px; overflow: hidden; background: #ECE8E1; }
 .draft-img-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.draft-img-badge { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(26, 25, 23, 0.62); color: #FFF; font-size: 9.5px; text-align: center; padding: 2px 3px; }
 .draft-img-remove {
-  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%;
-  border: none; background: rgba(26, 25, 23, 0.65); color: #FFF; font-size: 12px; cursor: pointer;
+  position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%;
+  border: none; background: rgba(26, 25, 23, 0.72); color: #FFF; font-size: 10px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
 }
-.add-img-tile {
-  width: 82px; height: 82px; border-radius: 12px; border: 1px dashed var(--hairline-strong);
-  background: transparent; color: var(--ink-3); display: flex; align-items: center; justify-content: center; cursor: pointer;
-}
-.add-img-tile:hover { border-color: var(--ink-2); color: var(--ink); }
 
-.sheet-footer { padding-top: 12px; border-top: 0.5px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.cat-selector { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cat-opt {
-  display: inline-flex; align-items: center; gap: 5px; border: 0.5px solid transparent; background: transparent;
-  color: var(--ink-2); font-size: 12.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer; font-family: var(--font-sans);
+.quick-tag-bar { display: none; gap: 6px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+.quick-tag-bar.open { display: flex; }
+.quick-tag-bar::-webkit-scrollbar { display: none; }
+.quick-tag-pill {
+  border: 0.5px solid var(--hairline-strong); background: var(--bg); color: var(--ink-2);
+  font-size: 12px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; cursor: pointer;
 }
-.cat-opt.active { border-color: var(--ink); color: var(--ink); background: var(--surface); font-weight: 500; }
-.voice-btn {
-  display: inline-flex; align-items: center; gap: 5px; border: 0.5px solid var(--hairline-strong);
-  background: var(--surface); color: var(--ink); padding: 5px 11px; border-radius: 999px; cursor: pointer; font-size: 12px;
+.quick-tag-pill:active { background: var(--ink); color: #FFF; }
+
+.flomo-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 8px; border-top: 0.5px solid var(--hairline); gap: 6px;
 }
-.voice-btn.recording { border-color: var(--danger); color: var(--danger); background: rgba(209, 67, 67, 0.06); }
+.flomo-tools-left { display: flex; align-items: center; gap: 2px; }
+.tool-icon-btn {
+  width: 34px; height: 34px; border-radius: 10px; border: none; background: transparent;
+  color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 16px; font-weight: 600;
+}
+.tool-icon-btn:hover, .tool-icon-btn.active { background: rgba(26, 25, 23, 0.06); color: var(--ink); }
+.tool-icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tool-sep { width: 0.5px; height: 16px; background: var(--hairline-strong); margin: 0 4px; }
+.cat-cycle-pill {
+  border: none; background: rgba(26, 25, 23, 0.048); color: var(--ink-2);
+  height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-family: var(--font-sans);
+}
+.flomo-tools-right { display: flex; align-items: center; gap: 8px; }
+.flomo-voice-btn {
+  width: 34px; height: 34px; border-radius: 50%; border: none;
+  background: rgba(26, 25, 23, 0.06); color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.flomo-voice-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+.flomo-voice-btn.recording { background: rgba(209, 67, 67, 0.14); color: var(--danger); animation: pulse 1s infinite; }
+
+.flomo-send-btn {
+  height: 34px; width: 50px; border-radius: 999px; border: none;
+  background: rgba(217, 119, 69, 0.34); color: #FFF;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; position: relative; overflow: visible;
+  transition: background 0.2s ease, transform 0.14s ease, box-shadow 0.2s ease;
+}
+.flomo-send-btn.ready {
+  background: linear-gradient(135deg, #E38451 0%, #CB6633 100%);
+  box-shadow: 0 4px 14px rgba(217, 119, 69, 0.38);
+}
+.flomo-send-btn:active { transform: scale(0.92); }
+.flomo-send-btn svg { width: 17px; height: 17px; fill: currentColor; }
+.flomo-send-btn.launching svg { animation: planeSoar 0.44s cubic-bezier(0.22, 0.8, 0.2, 1) forwards; }
+@keyframes planeSoar {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  25% { transform: translate(-5px, 4px) scale(0.88); opacity: 1; }
+  100% { transform: translate(42px, -38px) scale(0.6); opacity: 0; }
+}
 
 .lightbox { position: fixed; inset: 0; z-index: 120; background: rgba(15, 14, 13, 0.92); display: none; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
 .lightbox.open { display: flex; }
