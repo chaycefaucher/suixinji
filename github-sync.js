@@ -36,9 +36,11 @@ function saveGitHubConfig() {
 
 function utf8ToB64(str) {
   const bytes = new TextEncoder().encode(str);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)));
+  }
+  return btoa(chunks.join(''));
 }
 
 function b64ToUtf8(b64) {
@@ -89,10 +91,22 @@ async function runGitHubBidirectionalSync(cfg, manual) {
     if (getRes.ok) {
       const fileObj = await getRes.json();
       remoteSha = fileObj.sha;
-      const parsed = JSON.parse(b64ToUtf8(fileObj.content));
-      remoteEntries = parsed.entries || [];
+      let rawB64 = fileObj.content || '';
+      if (!rawB64 && fileObj.sha) {
+        const blobRes = await fetch('https://api.github.com/repos/' + cfg.repo + '/git/blobs/' + fileObj.sha, {
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + cfg.key }
+        });
+        if (blobRes.ok) {
+          const blobObj = await blobRes.json();
+          rawB64 = blobObj.content || '';
+        }
+      }
+      if (rawB64) {
+        const parsed = JSON.parse(b64ToUtf8(rawB64));
+        remoteEntries = parsed.entries || [];
+      }
     } else if (getRes.status !== 404) {
-      throw new Error('HTTP ' + getRes.status);
+      throw new Error('读取 db.json 失败 HTTP ' + getRes.status);
     }
 
     const mergedMap = new Map();
@@ -158,11 +172,12 @@ async function runGitHubBidirectionalSync(cfg, manual) {
       doneUp++;
       setSyncUI('syncing', `上传图片 ${doneUp}/${missingUpload.length}…`);
       const b64 = await blobToB64(item.localRec.blob);
-      await ghApiFetch(cfg, 'data/media/' + item.fileName, 'PUT', {
+      const upRes = await ghApiFetch(cfg, 'data/media/' + item.fileName, 'PUT', {
         message: 'media: ' + item.hash.slice(0, 8),
         content: b64,
         branch: cfg.branch
       });
+      if (!upRes.ok && upRes.status !== 422) throw new Error('上传图片失败 HTTP ' + upRes.status);
     }
 
     let doneDown = 0;
@@ -172,29 +187,39 @@ async function runGitHubBidirectionalSync(cfg, manual) {
       const pull = await ghApiFetch(cfg, 'data/media/' + item.fileName, 'GET');
       if (pull.ok) {
         const f = await pull.json();
-        const blob = b64ToBlob(f.content, item.mime || 'image/jpeg');
-        await idbPut('media', { hash: item.hash, blob, mime: blob.type, size: blob.size });
+        let rawB64 = f.content || '';
+        if (!rawB64 && f.sha) {
+          const blobRes = await fetch('https://api.github.com/repos/' + cfg.repo + '/git/blobs/' + f.sha, {
+            headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + cfg.key }
+          });
+          if (blobRes.ok) { const b = await blobRes.json(); rawB64 = b.content || ''; }
+        }
+        if (rawB64) {
+          const blob = b64ToBlob(rawB64, item.mime || 'image/jpeg');
+          await idbPut('media', { hash: item.hash, blob, mime: blob.type, size: blob.size });
+        }
       }
     }
 
     if (needPush) {
+      setSyncUI('syncing', '写入记录索引…');
       const payload = { version: 1, updated_at: new Date().toISOString(), entries: mergedList };
       const putBody = {
         message: 'sync: ' + new Date().toISOString(),
-        content: utf8ToB64(JSON.stringify(payload, null, 2)),
+        content: utf8ToB64(JSON.stringify(payload)),
         branch: cfg.branch
       };
       if (remoteSha) putBody.sha = remoteSha;
       const putRes = await ghApiFetch(cfg, 'data/db.json', 'PUT', putBody);
-      if (!putRes.ok) throw new Error('PUT ' + putRes.status);
+      if (!putRes.ok) throw new Error('写入 db.json 失败 HTTP ' + putRes.status);
     }
 
     await loadLocalEntries();
     renderAll();
     setSyncUI('synced', 'GitHub 已同步');
-    if (manual) showToast('GitHub 双向同步完成');
+    if (manual) showToast(`同步完成 · 共 ${mergedList.length} 条记录，新传 ${doneUp} 张图`);
   } catch (err) {
     setSyncUI('offline', '离线本地');
-    if (manual) showToast('GitHub 同步失败，请检查仓库名或 Token 权限');
+    if (manual) showToast('GitHub 同步失败：' + (err && err.message ? err.message : '请检查仓库名或 Token 权限'));
   }
 }
