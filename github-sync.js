@@ -111,33 +111,69 @@ async function runGitHubBidirectionalSync(cfg, manual) {
 
     for (const e of mergedList) await idbPut('entries', e);
 
+    const existingRemoteMedia = new Set();
+    const mediaListRes = await ghApiFetch(cfg, 'data/media', 'GET');
+    if (mediaListRes.ok) {
+      const listJson = await mediaListRes.json();
+      if (Array.isArray(listJson)) {
+        for (const f of listJson) if (f && f.name) existingRemoteMedia.add(f.name);
+      }
+    }
+
     const neededImgs = new Map();
     for (const e of mergedList) {
       if (!e.deleted_at) {
         for (const im of (e.images || [])) if (im.hash) neededImgs.set(im.hash, im);
       }
     }
+    const isLocalHost = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+    const missingUpload = [];
+    const missingDownload = [];
     for (const [hash, im] of neededImgs.entries()) {
       const ext = (im.mime || '').includes('webp') ? 'webp' : 'jpg';
-      const remotePath = 'data/media/' + hash + '.' + ext;
-      const localRec = await idbGet('media', hash);
+      const fileName = hash + '.' + ext;
+      let localRec = await idbGet('media', hash);
+      if ((!localRec || !localRec.blob) && isLocalHost) {
+        try {
+          const r = await fetch('./api/media/' + hash);
+          if (r.ok) {
+            const blob = await r.blob();
+            localRec = { hash, blob, mime: blob.type || im.mime || 'image/jpeg', size: blob.size };
+            await idbPut('media', localRec);
+          }
+        } catch (_) {}
+      }
       if (localRec && localRec.blob) {
-        const check = await ghApiFetch(cfg, remotePath, 'GET');
-        if (check.status === 404) {
-          const b64 = await blobToB64(localRec.blob);
-          await ghApiFetch(cfg, remotePath, 'PUT', {
-            message: 'media: ' + hash.slice(0, 8),
-            content: b64,
-            branch: cfg.branch
-          });
+        if (!existingRemoteMedia.has(fileName) && !existingRemoteMedia.has(hash + '.jpg') && !existingRemoteMedia.has(hash + '.webp')) {
+          missingUpload.push({ hash, fileName, localRec });
         }
-      } else {
-        const pull = await ghApiFetch(cfg, remotePath, 'GET');
-        if (pull.ok) {
-          const f = await pull.json();
-          const blob = b64ToBlob(f.content, im.mime || 'image/webp');
-          await idbPut('media', { hash, blob, mime: blob.type, size: blob.size });
-        }
+      } else if (existingRemoteMedia.has(fileName) || existingRemoteMedia.has(hash + '.jpg') || existingRemoteMedia.has(hash + '.webp')) {
+        const actualName = existingRemoteMedia.has(fileName) ? fileName : (existingRemoteMedia.has(hash + '.jpg') ? hash + '.jpg' : hash + '.webp');
+        missingDownload.push({ hash, fileName: actualName, mime: im.mime });
+      }
+    }
+
+    let doneUp = 0;
+    for (const item of missingUpload) {
+      doneUp++;
+      setSyncUI('syncing', `上传图片 ${doneUp}/${missingUpload.length}…`);
+      const b64 = await blobToB64(item.localRec.blob);
+      await ghApiFetch(cfg, 'data/media/' + item.fileName, 'PUT', {
+        message: 'media: ' + item.hash.slice(0, 8),
+        content: b64,
+        branch: cfg.branch
+      });
+    }
+
+    let doneDown = 0;
+    for (const item of missingDownload) {
+      doneDown++;
+      setSyncUI('syncing', `拉取图片 ${doneDown}/${missingDownload.length}…`);
+      const pull = await ghApiFetch(cfg, 'data/media/' + item.fileName, 'GET');
+      if (pull.ok) {
+        const f = await pull.json();
+        const blob = b64ToBlob(f.content, item.mime || 'image/jpeg');
+        await idbPut('media', { hash: item.hash, blob, mime: blob.type, size: blob.size });
       }
     }
 
