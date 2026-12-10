@@ -1,4 +1,4 @@
-const CACHE_NAME = 'suixinji-v10';
+const CACHE_NAME = 'suixinji-v11';
 const STATIC_ASSETS = [
   './',
   './index.html',

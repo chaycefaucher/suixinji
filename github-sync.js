@@ -121,7 +121,7 @@ async function runGitHubBidirectionalSync(cfg, manual) {
       }
     }
     const mergedList = Array.from(mergedMap.values())
-      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+      .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
 
     for (const e of mergedList) await idbPut('entries', e);
 

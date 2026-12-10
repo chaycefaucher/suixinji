@@ -76,9 +76,14 @@ function idbPut(store, value) {
   });
 }
 
+function entryTimeMs(e) {
+  const t = Date.parse(e && e.created_at ? e.created_at : '');
+  return Number.isNaN(t) ? 0 : t;
+}
+
 async function loadLocalEntries() {
   const rows = await idbGetAll('entries');
-  allEntries = rows.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  allEntries = rows.sort((a, b) => entryTimeMs(b) - entryTimeMs(a));
 }
 
 async function getMediaObjectURL(hash) {
@@ -251,33 +256,238 @@ function switchView(view) {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
+const SHORT_WEEKS = ['周日','周一','周二','周三','周四','周五','周六'];
+const STEMS = '甲乙丙丁戊己庚辛壬癸';
+const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
+const SOLAR_TERM_NAMES = ['小寒','大寒','立春','雨水','惊蛰','春分','清明','谷雨','立夏','小满','芒种','夏至','小暑','大暑','立秋','处暑','白露','秋分','寒露','霜降','立冬','小雪','大雪','冬至'];
+const SOLAR_TERM_INFO = [0,21208,42467,63836,85337,107014,128867,150921,173149,195551,218072,240693,263343,285989,308563,331033,353350,375494,397447,419210,440795,462224,483532,504758];
+const SOLAR_HOLIDAYS = { '01-01':'元旦', '02-14':'情人节', '05-01':'劳动节', '06-01':'儿童节', '10-01':'国庆节', '12-25':'圣诞节' };
+const LUNAR_FESTIVALS = {
+  '2025-01-28':'除夕','2025-01-29':'春节','2025-02-12':'元宵','2025-05-31':'端午','2025-08-29':'七夕','2025-10-06':'中秋','2025-10-29':'重阳',
+  '2026-02-16':'除夕','2026-02-17':'春节','2026-03-03':'元宵','2026-06-19':'端午','2026-08-19':'七夕','2026-09-25':'中秋','2026-10-18':'重阳',
+  '2027-02-05':'除夕','2027-02-06':'春节','2027-02-20':'元宵','2027-06-09':'端午','2027-08-08':'七夕','2027-09-15':'中秋','2027-10-08':'重阳',
+  '2028-01-25':'除夕','2028-01-26':'春节','2028-02-09':'元宵','2028-05-28':'端午','2028-08-26':'七夕','2028-10-03':'中秋','2028-10-26':'重阳'
+};
+const MAG_STYLE_OVERRIDES = {};
+
+function getDayGanzhi(dateStr) {
+  const parts = dateStr.split('-').map(Number);
+  const utcMs = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  const anchorMs = Date.UTC(2000, 0, 1);
+  const diff = Math.round((utcMs - anchorMs) / 86400000);
+  const idx = ((54 + diff) % 60 + 60) % 60;
+  return STEMS[idx % 10] + BRANCHES[idx % 12] + '日';
+}
+
+function getSolarTermForDate(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const base = Date.UTC(1900, 0, 6, 2, 5);
+  const idx1 = (m - 1) * 2;
+  for (const idx of [idx1, idx1 + 1]) {
+    const t = new Date(31556925974.7 * (y - 1900) + SOLAR_TERM_INFO[idx] * 60000 + base);
+    if (t.getUTCDate() === d) return SOLAR_TERM_NAMES[idx];
+  }
+  return '';
+}
+
+function getSpecialTagForDate(dateStr) {
+  const fest = LUNAR_FESTIVALS[dateStr] || SOLAR_HOLIDAYS[dateStr.slice(5)] || '';
+  const term = getSolarTermForDate(dateStr);
+  if (fest && term && fest !== term) return `${fest}·${term}`;
+  return fest || term;
+}
+
+function getCachedTodayWeather() {
+  try {
+    const key = 'suixinji_weather_' + toLocalDateStr(new Date());
+    return localStorage.getItem(key) || '';
+  } catch (_) { return ''; }
+}
+
+function wmoToChinese(code) {
+  if (code === 0) return '晴';
+  if (code <= 2) return '少云';
+  if (code === 3) return '阴';
+  if (code <= 48) return '雾';
+  if (code <= 57) return '细雨';
+  if (code <= 65) return '雨';
+  if (code <= 77) return '雪';
+  if (code <= 82) return '阵雨';
+  if (code >= 95) return '雷雨';
+  return '多云';
+}
+
+async function fetchTodayWeatherAsync() {
+  const todayStr = toLocalDateStr(new Date());
+  const cacheKey = 'suixinji_weather_' + todayStr;
+  try {
+    if (localStorage.getItem(cacheKey)) return;
+    const lat = 23.02, lon = 113.12;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    const cw = data && data.current_weather;
+    if (!cw) return;
+    const label = `${wmoToChinese(Number(cw.weathercode))} ${Math.round(cw.temperature)}°`;
+    localStorage.setItem(cacheKey, label);
+    if (currentView === 'magazine' && magDateStr === todayStr) {
+      const el = document.getElementById('magWeather');
+      if (el) { el.textContent = '· ' + label; el.style.display = 'inline'; }
+    }
+  } catch (_) {}
+}
+
+function getRecordedDates() {
+  const set = new Set();
+  for (const e of activeEntries()) {
+    if ((e.content || '').trim().length > 0 || (e.images || []).length > 0) {
+      set.add(parseEntryDateStr(e.created_at));
+    }
+  }
+  return Array.from(set).sort();
+}
+
+function pickMagStyleForDate(dateStr, imgCount) {
+  if (imgCount === 0) return 'TEXT';
+  if (MAG_STYLE_OVERRIDES[dateStr]) return MAG_STYLE_OVERRIDES[dateStr];
+  if (imgCount === 1) return 'M2';
+  let h = 2166136261;
+  for (let i = 0; i < dateStr.length; i++) {
+    h ^= dateStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const bucket = (h >>> 0) % 100;
+  if (bucket < 50) return 'M2';
+  if (bucket < 80) return 'M1';
+  if (bucket < 90) return 'M3';
+  return 'M4';
+}
+
+function cycleTodayMagStyle() {
+  const order = ['M2', 'M1', 'M3', 'M4'];
+  const cur = MAG_STYLE_OVERRIDES[magDateStr] || pickMagStyleForDate(magDateStr, 3);
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  MAG_STYLE_OVERRIDES[magDateStr] = next;
+  const names = { M2: '全出血封面刊', M1: '1+2 紧贴拼贴', M3: '图文错落画册', M4: '拍立得画廊' };
+  renderMagazine();
+  showToast('已切换今日版式：' + names[next]);
+}
+
 async function renderMagazine() {
   const d = new Date(magDateStr + 'T12:00:00');
   const todayStr = toLocalDateStr(new Date());
-  document.getElementById('magDateTitle').textContent = `${d.getMonth() + 1}月${d.getDate()}日`;
-  document.getElementById('magDateSub').textContent = `${WEEKDAYS[d.getDay()]}${magDateStr === todayStr ? ' · 今天' : ''}`;
-  document.getElementById('magNextBtn').disabled = (magDateStr >= todayStr);
+  const recDates = getRecordedDates();
+  const prevDate = [...recDates].reverse().find((x) => x < magDateStr);
+  const nextDate = recDates.find((x) => x > magDateStr);
+
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  document.getElementById('magDateTitle').textContent = `${mm}.${dd}`;
+  document.getElementById('magDateSub').textContent = `${SHORT_WEEKS[d.getDay()]}${magDateStr === todayStr ? '·今' : ''}`;
+  const gzEl = document.getElementById('magGanzhi');
+  if (gzEl) gzEl.textContent = getDayGanzhi(magDateStr);
+
+  const specialTag = getSpecialTagForDate(magDateStr);
+  const termEl = document.getElementById('magTerm');
+  if (termEl) {
+    if (specialTag) { termEl.textContent = '· ' + specialTag; termEl.style.display = 'inline'; }
+    else { termEl.textContent = ''; termEl.style.display = 'none'; }
+  }
+
+  const prevBtn = document.getElementById('magPrevBtn');
+  if (prevBtn) prevBtn.disabled = !prevDate;
+  document.getElementById('magNextBtn').disabled = !nextDate;
   document.getElementById('magTodayBtn').style.display = (magDateStr === todayStr) ? 'none' : 'inline-flex';
 
   const dayEntries = activeEntries()
     .filter((e) => parseEntryDateStr(e.created_at) === magDateStr)
-    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+    .sort((a, b) => entryTimeMs(b) - entryTimeMs(a));
+
+  const savedWeather = dayEntries.find((e) => e.weather)?.weather || (magDateStr === todayStr ? getCachedTodayWeather() : '');
+  const wEl = document.getElementById('magWeather');
+  if (wEl) {
+    if (savedWeather) { wEl.textContent = '· ' + savedWeather; wEl.style.display = 'inline'; }
+    else { wEl.textContent = ''; wEl.style.display = 'none'; }
+  }
 
   const collageEl = document.getElementById('magCollage');
-  const dayImages = [];
-  for (const e of dayEntries) for (const img of (e.images || [])) dayImages.push(img);
+  const dayPhotos = [];
+  for (const e of dayEntries) {
+    for (const img of (e.images || [])) {
+      const url = await getMediaObjectURL(img.hash);
+      if (url) dayPhotos.push({ url, time: formatHHMM(e.created_at), caption: (e.content || '').replace(/#[\u4e00-\u9fa5\w\-/]+/g, '').trim().slice(0, 26) || '光影瞬间' });
+    }
+  }
+
+  const style = pickMagStyleForDate(magDateStr, dayPhotos.length);
   collageEl.innerHTML = '';
-  collageEl.className = 'mag-collage';
-  if (dayImages.length > 0) {
-    collageEl.classList.add(dayImages.length === 1 ? 'count-1' : dayImages.length === 2 ? 'count-2' : 'count-many');
-    for (const imgMeta of dayImages.slice(0, 6)) {
-      const url = await getMediaObjectURL(imgMeta.hash);
-      if (url) {
-        const imgEl = document.createElement('img');
-        imgEl.src = url;
-        imgEl.onclick = () => openLightbox(url);
-        collageEl.appendChild(imgEl);
-      }
+  collageEl.className = 'mag-hero-area';
+  const leadQuote = (dayEntries[0]?.content || '').replace(/#[\u4e00-\u9fa5\w\-/]+/g, '').trim().slice(0, 40);
+  const issueLabel = `ISSUE · ${mm}.${dd} · ${getDayGanzhi(magDateStr)}${specialTag ? ' · ' + specialTag : ''}`;
+
+  if (dayPhotos.length > 0) {
+    if (style === 'M2') {
+      const p0 = dayPhotos[0];
+      const rest = dayPhotos.slice(1, 3);
+      collageEl.innerHTML = `
+        <div class="mag-m2-cover" onclick="openLightbox('${p0.url}')">
+          <img src="${p0.url}" alt="" />
+          <div class="mag-m2-grad"></div>
+          <div class="mag-m2-overlay">
+            <div class="mag-m2-issue">${escapeHTML(issueLabel)}</div>
+            ${leadQuote ? `<div class="mag-m2-quote">「${escapeHTML(leadQuote)}」</div>` : ''}
+          </div>
+        </div>
+        ${rest.length ? `<div class="mag-m2-thumbs ${rest.length === 1 ? 'one-thumb' : ''}">${rest.map((p) => `<div class="mag-m2-thumb" onclick="openLightbox('${p.url}')"><img src="${p.url}" alt="" /></div>`).join('')}</div>` : ''}
+      `;
+    } else if (style === 'M1') {
+      const p0 = dayPhotos[0];
+      const p1 = dayPhotos[1];
+      const p2 = dayPhotos[2];
+      collageEl.innerHTML = p2 ? `
+        <div class="mag-m1-grid">
+          <div class="mag-photo-tile" onclick="openLightbox('${p0.url}')"><img src="${p0.url}" alt="" /><div class="mag-m1-cap">${p0.time} · ${escapeHTML(p0.caption)}</div></div>
+          <div class="mag-m1-right">
+            <div class="mag-photo-tile" onclick="openLightbox('${p1.url}')"><img src="${p1.url}" alt="" /></div>
+            <div class="mag-photo-tile" onclick="openLightbox('${p2.url}')"><img src="${p2.url}" alt="" /></div>
+          </div>
+        </div>
+      ` : `
+        <div class="mag-m1-grid two-up">
+          <div class="mag-photo-tile" onclick="openLightbox('${p0.url}')"><img src="${p0.url}" alt="" /><div class="mag-m1-cap">${p0.time} · ${escapeHTML(p0.caption)}</div></div>
+          <div class="mag-photo-tile" onclick="openLightbox('${p1.url}')"><img src="${p1.url}" alt="" /></div>
+        </div>
+      `;
+    } else if (style === 'M3') {
+      const p0 = dayPhotos[0];
+      const p1 = dayPhotos[1];
+      const e0 = dayEntries[0];
+      collageEl.innerHTML = `
+        <div class="mag-m3-wrap">
+          <div class="mag-m3-row">
+            <div class="mag-photo-tile" onclick="openLightbox('${p0.url}')"><img src="${p0.url}" alt="" /></div>
+            <div class="mag-m3-quote-card">
+              <div style="font-size:10.5px;color:var(--ink-3);">${e0 ? formatHHMM(e0.created_at) + ' · ' + CATS[normalizeCat(e0.category)].label : ''}</div>
+              <div class="mag-m3-quote-text">${escapeHTML(leadQuote || '今日光影')}</div>
+              <div style="font-size:10px;color:#B8734B;">精选摘录</div>
+            </div>
+          </div>
+          ${p1 ? `<div class="mag-photo-tile mag-m3-wide" onclick="openLightbox('${p1.url}')"><img src="${p1.url}" alt="" /><div class="mag-m1-cap">${p1.time} · ${escapeHTML(p1.caption)}</div></div>` : ''}
+        </div>
+      `;
+    } else {
+      const p0 = dayPhotos[0];
+      const minis = dayPhotos.slice(1, 3);
+      collageEl.innerHTML = `
+        <div class="mag-m4-wrap">
+          <div class="mag-m4-frame">
+            <div class="mag-photo-tile" onclick="openLightbox('${p0.url}')"><img src="${p0.url}" alt="" /></div>
+            <div class="mag-m4-meta"><span class="mag-m4-cap">${escapeHTML(p0.caption)}</span><span class="mag-m4-time">${p0.time}</span></div>
+          </div>
+          ${minis.length ? `<div class="mag-m4-minis">${minis.map((p) => `<div class="mag-m4-mini"><div class="mag-photo-tile" onclick="openLightbox('${p.url}')"><img src="${p.url}" alt="" /></div><div class="mag-m4-mini-cap">${p.time} · ${escapeHTML(p.caption)}</div></div>`).join('')}</div>` : ''}
+        </div>
+      `;
     }
   }
 
@@ -288,7 +498,7 @@ async function renderMagazine() {
     return;
   }
 
-  tlEl.innerHTML = dayEntries.map((e) => {
+  tlEl.innerHTML = `<div class="mag-section-divider"><span>NOTES</span><span>${dayEntries.length} 条记录</span></div>` + dayEntries.map((e) => {
     const c = CATS[normalizeCat(e.category)];
     const long = isLongText(e.content);
     return `
@@ -313,17 +523,20 @@ async function renderMagazine() {
   const wordCount = dayEntries.reduce((acc, e) => acc + (e.content || '').length, 0);
   document.getElementById('magFooter').innerHTML = `
     <span>当日 ${dayEntries.length} 条记录 · ${wordCount} 字</span>
-    <span>${dayImages.length > 0 ? dayImages.length + ' 张压缩配图' : '纯文本手账'}</span>
+    <span>${dayPhotos.length > 0 ? dayPhotos.length + ' 张压缩配图' : '纯文本手账'}</span>
   `;
 }
 
 function shiftMagDay(delta) {
-  const d = new Date(magDateStr + 'T12:00:00');
-  d.setDate(d.getDate() + delta);
-  const nextStr = toLocalDateStr(d);
-  if (nextStr > toLocalDateStr(new Date())) return;
-  magDateStr = nextStr;
-  renderMagazine();
+  const recDates = getRecordedDates();
+  if (!recDates.length) return;
+  if (delta < 0) {
+    const prev = [...recDates].reverse().find((x) => x < magDateStr);
+    if (prev) { magDateStr = prev; renderMagazine(); }
+  } else {
+    const next = recDates.find((x) => x > magDateStr);
+    if (next) { magDateStr = next; renderMagazine(); }
+  }
 }
 function jumpMagToday() { magDateStr = toLocalDateStr(new Date()); renderMagazine(); }
 
@@ -742,9 +955,11 @@ async function openComposer(opts = {}) {
     }
   } else {
     if (hint) hint.style.display = 'none';
-    input.value = '';
-    selectComposerCat('idea', false);
+    const savedDraft = (typeof opts.prefill === 'string') ? opts.prefill : (localStorage.getItem('suixinji_draft_text') || '');
+    input.value = savedDraft;
+    selectComposerCat(savedDraft ? autoClassify(savedDraft) : 'idea', false);
   }
+  try { localStorage.setItem('suixinji_draft_open', '1'); } catch (_) {}
   renderComposerMedia();
   updateSendReadyUI();
   document.getElementById('composerBackdrop').classList.add('open');
@@ -758,6 +973,10 @@ async function openComposer(opts = {}) {
 
 function closeComposer() {
   stopVoiceInput();
+  try {
+    localStorage.removeItem('suixinji_draft_open');
+    if (!editingEntryId) localStorage.removeItem('suixinji_draft_text');
+  } catch (_) {}
   const bd = document.getElementById('composerBackdrop');
   bd.classList.remove('open');
   bd.style.height = '';
@@ -767,7 +986,9 @@ function closeComposer() {
 }
 
 function onComposerInput() {
-  if (!composerCatLocked) selectComposerCat(autoClassify(document.getElementById('composerInput').value), false);
+  const val = document.getElementById('composerInput').value;
+  if (!editingEntryId) { try { localStorage.setItem('suixinji_draft_text', val); } catch (_) {} }
+  if (!composerCatLocked) selectComposerCat(autoClassify(val), false);
   updateSendReadyUI();
 }
 
@@ -840,11 +1061,13 @@ async function saveComposerEntry() {
   const nowIso = new Date().toISOString();
   const device = /iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'iphone' : 'mac';
   const wasEdit = Boolean(editingEntryId);
+  const todayWeather = getCachedTodayWeather();
   const entry = editingEntryId
     ? { ...allEntries.find((e) => e.id === editingEntryId), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
-    : { id: genId(), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, created_at: nowIso, updated_at: nowIso, deleted_at: null };
+    : { id: genId(), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, weather: todayWeather || undefined, created_at: nowIso, updated_at: nowIso, deleted_at: null };
 
   await idbPut('entries', entry);
+  try { localStorage.removeItem('suixinji_draft_open'); localStorage.removeItem('suixinji_draft_text'); } catch (_) {}
   await loadLocalEntries();
   if (!wasEdit) magDateStr = toLocalDateStr(new Date());
 
@@ -1092,14 +1315,46 @@ document.addEventListener('paste', (e) => {
   if (files.length) handleImageFiles(files);
 });
 
+function handleQuickLaunchOrRestore() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const wantsCompose = params.get('compose') === '1' || location.hash === '#compose';
+    const prefillText = params.get('text');
+    const wantsVoice = params.get('voice') === '1';
+    if (wantsCompose) {
+      openComposer({ prefill: prefillText !== null ? prefillText : undefined, startVoice: wantsVoice });
+      history.replaceState(null, '', location.pathname);
+      return;
+    }
+    if (localStorage.getItem('suixinji_draft_open') === '1') {
+      const bd = document.getElementById('composerBackdrop');
+      if (bd && !bd.classList.contains('open')) {
+        openComposer();
+      } else {
+        setTimeout(() => document.getElementById('composerInput')?.focus(), 60);
+      }
+    }
+  } catch (_) {}
+}
+
 (async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   idb = await openIDB();
   await loadLocalEntries();
+  const recDates = getRecordedDates();
+  if (recDates.length > 0) magDateStr = recDates[recDates.length - 1];
   if (typeof hydrateGitHubConfigUI === 'function') hydrateGitHubConfigUI();
   renderAll();
+  handleQuickLaunchOrRestore();
+  setTimeout(fetchTodayWeatherAsync, 120);
   checkWeeklyReminder();
   syncWithServer(false);
   window.addEventListener('online', () => syncWithServer(false));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncWithServer(false); });
+  window.addEventListener('pageshow', () => handleQuickLaunchOrRestore());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      handleQuickLaunchOrRestore();
+      syncWithServer(false);
+    }
+  });
 })();

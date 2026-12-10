@@ -104,24 +104,25 @@
 
       <main class="view-container">
         <section id="view-magazine" class="view-section active">
-          <div class="mag-date-row">
-            <div>
-              <h1 class="mag-date-title" id="magDateTitle">12月9日</h1>
-              <div class="mag-date-sub">
-                <span id="magDateSub">星期三</span>
-                <span>·</span>
-                <span class="sync-dot" id="magSyncDot"></span>
-                <span id="magSyncLabel">已同步</span>
-              </div>
-            </div>
+          <div class="mag-eyebrow-row">
+            <button class="mag-eyebrow-left" id="magEyebrowBtn" onclick="cycleTodayMagStyle()" title="轻点切换今日杂志版式">
+              <span class="mag-eb-date" id="magDateTitle">12.09</span>
+              <span id="magDateSub">周三</span>
+              <span class="mag-eb-sep" id="magCalSep">·</span>
+              <span class="mag-eb-ganzhi" id="magGanzhi">丁巳日</span>
+              <span class="mag-eb-term" id="magTerm" style="display:none;"></span>
+              <span class="mag-eb-weather" id="magWeather" style="display:none;"></span>
+              <span class="sync-dot" id="magSyncDot" style="margin-left:2px;"></span>
+              <span id="magSyncLabel" style="display:none;">已同步</span>
+            </button>
             <div class="day-nav">
-              <button onclick="shiftMagDay(-1)" aria-label="前一天">‹</button>
-              <button id="magTodayBtn" onclick="jumpMagToday()" style="width:auto;padding:0 10px;border-radius:999px;font-size:12px;">今天</button>
-              <button id="magNextBtn" onclick="shiftMagDay(1)" aria-label="后一天">›</button>
+              <button id="magPrevBtn" onclick="shiftMagDay(-1)" aria-label="上一条有记录日期">‹</button>
+              <button id="magTodayBtn" onclick="jumpMagToday()" style="width:auto;padding:0 9px;border-radius:999px;font-size:11.5px;">今天</button>
+              <button id="magNextBtn" onclick="shiftMagDay(1)" aria-label="下一条有记录日期">›</button>
             </div>
           </div>
 
-          <div id="magCollage" class="mag-collage"></div>
+          <div id="magCollage" class="mag-hero-area"></div>
           <div id="magTimeline" class="mag-timeline"></div>
           <div id="magFooter" class="mag-footer-strip"></div>
         </section>
