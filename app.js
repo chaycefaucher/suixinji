@@ -135,8 +135,32 @@ function escapeHTML(str) {
   return (str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 
+function renderInlineMarkdown(text) {
+  const codeTokens = [];
+  let s = (text || '').replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code class="md-inline-code">${escapeHTML(code)}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+  s = escapeHTML(s);
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="md-link" href="$2" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">$1</a>');
+  s = s.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_\n]+?)__/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^\*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/#([\u4e00-\u9fa5\w\-/]+)/g, '<span class="tag-link" onclick="event.stopPropagation(); filterByTag(\'$1\')">#$1</span>');
+  s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeTokens[Number(i)] || '');
+  return s;
+}
+
 function renderRichText(text) {
-  return escapeHTML(text).replace(/#([\u4e00-\u9fa5\w\-/]+)/g, '<span class="tag-link" onclick="filterByTag(\'$1\')">#$1</span>');
+  const lines = (text || '').split('\n').map((line) => {
+    const mHead = line.match(/^#{1,3}\s+(.+)$/);
+    if (mHead) return `<strong>${renderInlineMarkdown(mHead[1])}</strong>`;
+    const mQuote = line.match(/^>\s+(.+)$/);
+    if (mQuote) return renderInlineMarkdown(mQuote[1]);
+    return renderInlineMarkdown(line);
+  });
+  return lines.join('\n');
 }
 
 function extractTags(text) {
@@ -510,6 +534,7 @@ async function renderMagazine() {
   tlEl.innerHTML = `<div class="mag-section-divider"><span>NOTES</span><span>${dayEntries.length} 条记录</span></div>` + dayEntries.map((e) => {
     const c = CATS[normalizeCat(e.category)];
     const long = isLongText(e.content);
+    const titleHtml = e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '';
     return `
       <article class="mag-entry" ${long ? `style="cursor:pointer" onclick="openReader('${e.id}')"` : ''}>
         <span class="mag-entry-dot" style="background:${c.color}"></span>
@@ -523,6 +548,7 @@ async function renderMagazine() {
             <button onclick="deleteEntry('${e.id}')">删除</button>
           </div>
         </div>
+        ${titleHtml}
         <div class="mag-entry-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div>
         ${long ? `<div class="card-expand-row"><button class="expand-btn" onclick="event.stopPropagation(); openReader('${e.id}')">展开</button><span class="char-hint">${(e.content || '').length} 字</span></div>` : ''}
       </article>
@@ -599,6 +625,7 @@ async function renderStream() {
       if (long) card.onclick = () => openReader(e.id);
       const singleThumbHtml = imgs.length === 1 ? `<img class="card-thumb" data-hash="${imgs[0].hash}" alt="" onclick="event.stopPropagation()" />` : '';
       const multiImgsHtml = imgs.length > 1 ? `<div class="card-multi-imgs" onclick="event.stopPropagation()">${imgs.map((im) => `<img data-hash="${im.hash}" alt="" />`).join('')}</div>` : '';
+      const titleHtml = e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '';
       card.innerHTML = `
         <div class="card-top">
           <div class="card-meta-left">
@@ -611,7 +638,7 @@ async function renderStream() {
           </div>
         </div>
         <div class="card-body">
-          <div class="card-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div>
+          <div style="flex:1;min-width:0;">${titleHtml}<div class="card-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div></div>
           ${singleThumbHtml}
         </div>
         ${multiImgsHtml}
@@ -744,11 +771,12 @@ function renderSearchResults() {
   const def = document.getElementById('calendarDefaultBox');
   if (!q) { box.innerHTML = ''; def.style.display = 'block'; return; }
   def.style.display = 'none';
-  const matches = activeEntries().filter((e) => (e.content || '').toLowerCase().includes(q) || (CATS[normalizeCat(e.category)]?.label || '').includes(q));
+  const matches = activeEntries().filter((e) => (e.title || '').toLowerCase().includes(q) || (e.content || '').toLowerCase().includes(q) || (CATS[normalizeCat(e.category)]?.label || '').includes(q));
   if (!matches.length) { box.innerHTML = `<div class="empty-state">没有找到包含 “${escapeHTML(q)}” 的记录</div>`; return; }
   box.innerHTML = matches.map((e) => {
     const c = CATS[normalizeCat(e.category)];
-    return `<article class="stream-card" style="margin-bottom:10px;cursor:pointer;" onclick="magDateStr='${parseEntryDateStr(e.created_at)}';switchView('magazine');"><div class="card-top"><div class="card-meta-left"><span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span><span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span></div></div><div class="card-text">${renderRichText(e.content)}</div></article>`;
+    const titleHtml = e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '';
+    return `<article class="stream-card" style="margin-bottom:10px;cursor:pointer;" onclick="magDateStr='${parseEntryDateStr(e.created_at)}';switchView('magazine');"><div class="card-top"><div class="card-meta-left"><span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span><span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span></div></div>${titleHtml}<div class="card-text">${renderRichText(e.content)}</div></article>`;
   }).join('');
 }
 
@@ -820,57 +848,200 @@ function isLongText(text) {
   return t.length > 130 || t.split('\n').length > 5;
 }
 
-function smartExtractTitle(text) {
-  const clean = (text || '').replace(/#([\u4e00-\u9fa5\w\-/]+)/g, '').trim();
-  const lines = clean.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return '随心记录';
-  const first = lines[0];
-  if (first.length <= 36 && lines.length > 1 && !/[├└|]/.test(first)) {
-    return { title: first, usedFirstLine: true };
+function stripMarkdownMarkers(str) {
+  return (str || '')
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .trim();
+}
+
+function smartExtractTitle(entryOrText, ignoreSavedTitle = false) {
+  const entry = (entryOrText && typeof entryOrText === 'object') ? entryOrText : null;
+  const rawText = entry ? (entry.content || '') : String(entryOrText || '');
+  if (!ignoreSavedTitle && entry && entry.title && entry.title.trim()) {
+    return { title: entry.title.trim(), usedFirstLine: false, isSaved: true };
   }
-  // Try extracting concise topic from structured or long prose
-  let candidate = first.split(/[。！？；|├]/)[0].trim();
+  const clean = rawText.replace(/(^|\s)#([\u4e00-\u9fa5\w\-/]+)/g, '$1').trim();
+  const lines = clean.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return { title: '随心记录', usedFirstLine: false, isSaved: false };
+
+  const first = lines[0];
+  const hMatch = first.match(/^#{1,3}\s+(.+)$/);
+  if (hMatch) {
+    const t = stripMarkdownMarkers(hMatch[1]);
+    if (t) return { title: t.length > 36 ? t.slice(0, 34) + '…' : t, usedFirstLine: true, isSaved: false };
+  }
+  if (first.length <= 36 && lines.length > 1 && !/[├└|]/.test(first) && !/^[-*•>\d]/.test(first)) {
+    const t = stripMarkdownMarkers(first);
+    if (t) return { title: t, usedFirstLine: true, isSaved: false };
+  }
+  for (const l of lines) {
+    const subH = l.match(/^#{1,3}\s+(.+)$/) || l.match(/^([一二三四五六七八九十]+、\s*[^。！？]{2,26})$/);
+    if (subH) {
+      const t = stripMarkdownMarkers(subH[1]);
+      if (t) return { title: t.length > 32 ? t.slice(0, 30) + '…' : t, usedFirstLine: false, isSaved: false };
+    }
+  }
+  let candidate = stripMarkdownMarkers(first).split(/[。！？；|├]/)[0].trim();
   candidate = candidate.replace(/^(你现在是|请你|请|关于|今天|刚才|突然觉得|其实)/, '').trim();
   if (candidate.length > 26) {
     const commaSplit = candidate.split(/[，,：:]/).filter((s) => s.trim().length >= 6);
     if (commaSplit.length) candidate = commaSplit[0].trim();
   }
   if (candidate.length > 28) candidate = candidate.slice(0, 26) + '…';
-  return { title: candidate || first.slice(0, 24), usedFirstLine: false };
+  return { title: candidate || stripMarkdownMarkers(first).slice(0, 24) || '随心记录', usedFirstLine: false, isSaved: false };
+}
+
+function renderParagraphWithBreathing(line) {
+  if (line.length > 110) {
+    const sentences = line.match(/[^。！？；]+[。！？；]?/g) || [line];
+    const out = [];
+    let buf = '';
+    let count = 0;
+    for (const s of sentences) {
+      buf += s;
+      count++;
+      if (count >= 2 || buf.length >= 95) {
+        out.push(`<p>${renderInlineMarkdown(buf.trim())}</p>`);
+        buf = '';
+        count = 0;
+      }
+    }
+    if (buf.trim()) out.push(`<p>${renderInlineMarkdown(buf.trim())}</p>`);
+    return out.join('');
+  }
+  return `<p>${renderInlineMarkdown(line)}</p>`;
 }
 
 function autoFormatReaderBody(text, skipFirstLine) {
-  let raw = (text || '').trim();
-  let rawLines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  if (skipFirstLine && rawLines.length > 1) rawLines = rawLines.slice(1);
+  const rawLinesAll = (text || '').trim().split(/\r?\n/);
+  const lines = [];
+  let skipped = false;
+  for (const rawLine of rawLinesAll) {
+    const trimmed = rawLine.trim();
+    if (!skipped && skipFirstLine && trimmed) { skipped = true; continue; }
+    lines.push(rawLine);
+  }
   const blocks = [];
-  for (const line of rawLines) {
-    // Handle structured delimiter lines like ├ or |
-    if ((line.match(/[├└|]/g) || []).length >= 3) {
-      const parts = line.split(/[|｜]+/).map((s) => s.replace(/^[├└\s]+/, '').trim()).filter(Boolean);
-      blocks.push(`<div class="reader-struct-block">${parts.map((p) => `<div class="reader-struct-line">${renderRichText(p)}</div>`).join('')}</div>`);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) { i++; continue; }
+    if (line.startsWith('```')) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) { codeLines.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      blocks.push(`<pre class="md-code-block"><code>${escapeHTML(codeLines.join('\n'))}</code></pre>`);
       continue;
     }
-    // Auto-break dense long paragraphs (>110 chars) into breathable 2-sentence paragraphs
-    if (line.length > 110) {
-      const sentences = line.match(/[^。！？；]+[。！？；]?/g) || [line];
-      let buf = '';
-      let count = 0;
-      for (const s of sentences) {
-        buf += s;
-        count++;
-        if (count >= 2 || buf.length >= 95) {
-          blocks.push(`<p>${renderRichText(buf.trim())}</p>`);
-          buf = '';
-          count = 0;
-        }
-      }
-      if (buf.trim()) blocks.push(`<p>${renderRichText(buf.trim())}</p>`);
-    } else {
-      blocks.push(`<p>${renderRichText(line)}</p>`);
+    if (/^[-*_]{3,}$/.test(line)) { blocks.push('<hr class="md-hr" />'); i++; continue; }
+    const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (hMatch) {
+      const lvl = hMatch[1].length;
+      const tag = lvl === 1 ? 'h2 class="md-h1"' : lvl === 2 ? 'h3 class="md-h2"' : 'h4 class="md-h3"';
+      const closeTag = lvl === 1 ? 'h2' : lvl === 2 ? 'h3' : 'h4';
+      blocks.push(`<${tag}>${renderInlineMarkdown(hMatch[2])}</${closeTag}>`);
+      i++; continue;
     }
+    if (/^[一二三四五六七八九十]+、\s*.{1,28}$/.test(line) && !/[。！？]$/.test(line)) {
+      blocks.push(`<h3 class="md-h2">${renderInlineMarkdown(line)}</h3>`);
+      i++; continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const qLines = [];
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        qLines.push(renderInlineMarkdown(lines[i].trim().replace(/^>\s?/, '')));
+        i++;
+      }
+      blocks.push(`<blockquote class="md-quote">${qLines.join('<br/>')}</blockquote>`);
+      continue;
+    }
+    if (/^[-*•]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${renderInlineMarkdown(lines[i].trim().replace(/^[-*•]\s+/, ''))}</li>`);
+        i++;
+      }
+      blocks.push(`<ul class="md-list">${items.join('')}</ul>`);
+      continue;
+    }
+    if (/^\d+[.、]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\d+[.、]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${renderInlineMarkdown(lines[i].trim().replace(/^\d+[.、]\s+/, ''))}</li>`);
+        i++;
+      }
+      blocks.push(`<ol class="md-list">${items.join('')}</ol>`);
+      continue;
+    }
+    if ((line.match(/[├└|]/g) || []).length >= 3) {
+      const parts = line.split(/[|｜]+/).map((s) => s.replace(/^[├└\s]+/, '').trim()).filter(Boolean);
+      blocks.push(`<div class="reader-struct-block">${parts.map((p) => `<div class="reader-struct-line">${renderInlineMarkdown(p)}</div>`).join('')}</div>`);
+      i++; continue;
+    }
+    blocks.push(renderParagraphWithBreathing(line));
+    i++;
   }
   return blocks.join('');
+}
+
+async function updateEntryTitle(id, newTitle) {
+  const raw = allEntries.find((x) => x.id === id);
+  if (!raw) return;
+  const decrypted = (raw.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(raw) : raw;
+  const cleanTitle = (newTitle || '').trim();
+  const nowIso = new Date().toISOString();
+  let updated = { ...decrypted, title: cleanTitle, updated_at: nowIso };
+  if (normalizeCat(updated.category) === 'journal' && typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof encryptJournalEntryForSave === 'function') {
+    updated = await encryptJournalEntryForSave(updated);
+  }
+  await idbPut('entries', updated);
+  await loadLocalEntries();
+  renderAll();
+  syncWithServer(false);
+}
+
+function startInlineTitleEdit(id) {
+  const h1 = document.getElementById('readerTitleHeading');
+  if (!h1) return;
+  const curTitle = h1.textContent || '';
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'reader-title-input';
+  inp.value = curTitle;
+  h1.replaceWith(inp);
+  inp.focus();
+  inp.select();
+  let done = false;
+  const commit = async (save) => {
+    if (done) return;
+    done = true;
+    const nextVal = save ? (inp.value || '').trim() : curTitle;
+    if (save && nextVal !== curTitle) {
+      await updateEntryTitle(id, nextVal);
+      showToast(nextVal ? '标题已更新' : '已清除自定义标题');
+    }
+    openReader(id);
+  };
+  inp.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); commit(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
+  });
+  inp.addEventListener('blur', () => commit(true));
+}
+
+async function retitleEntrySmart(id) {
+  const raw = allEntries.find((x) => x.id === id);
+  if (!raw) return;
+  const e = (raw.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(raw) : raw;
+  const { title } = smartExtractTitle(e, true);
+  await updateEntryTitle(id, title);
+  showToast('已提炼并保存标题：' + title);
+  openReader(id);
 }
 
 async function openReader(id) {
@@ -878,9 +1049,11 @@ async function openReader(id) {
   if (!rawE) return;
   const e = (rawE.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(rawE) : rawE;
   const c = CATS[normalizeCat(e.category)];
-  const { title, usedFirstLine } = smartExtractTitle(e.content || '');
+  const { title, usedFirstLine } = smartExtractTitle(e);
   document.getElementById('readerTopMeta').textContent = `${c.label} · ${(e.content || '').length} 字`;
   document.getElementById('readerEditBtn').onclick = () => { closeReader(); openComposer({ editId: e.id }); };
+  const retitleBtn = document.getElementById('readerRetitleBtn');
+  if (retitleBtn) retitleBtn.onclick = () => retitleEntrySmart(e.id);
 
   let imgHtml = '';
   if ((e.images || []).length) {
@@ -904,9 +1077,12 @@ async function openReader(id) {
       <span>·</span>
       <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span>
     </div>
-    <h1 class="reader-lead-title">${escapeHTML(title)}</h1>
+    <div class="reader-title-wrap">
+      <h1 class="reader-lead-title" id="readerTitleHeading" title="点击直接修改标题" onclick="startInlineTitleEdit('${e.id}')">${escapeHTML(title)}</h1>
+      <div class="reader-title-hint">${e.title ? '点击标题可直接修改 · 双击正文编辑' : '智能提炼标题 · 点击可修改 · 双击正文编辑'}</div>
+    </div>
     ${imgHtml}
-    <div class="reader-body">${autoFormatReaderBody(e.content || '', usedFirstLine)}</div>
+    <div class="reader-body" ondblclick="closeReader(); openComposer({ editId: '${e.id}' })">${autoFormatReaderBody(e.content || '', usedFirstLine)}</div>
     <div class="reader-footer-tags">
       <span>${tagsHtml}</span>
       <span>共 ${(e.content || '').length} 字</span>
@@ -948,6 +1124,7 @@ async function openComposer(opts = {}) {
   draftImages = [];
   composerCatLocked = false;
   const input = document.getElementById('composerInput');
+  const titleInput = document.getElementById('composerTitleInput');
   const hint = document.getElementById('composerEditHint');
   const card = document.getElementById('flomoCard');
   const sendBtn = document.getElementById('saveEntryBtn');
@@ -959,6 +1136,7 @@ async function openComposer(opts = {}) {
     const entry = (rawEntry && rawEntry.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(rawEntry) : rawEntry;
     if (entry) {
       if (hint) hint.style.display = 'block';
+      if (titleInput) titleInput.value = entry.title || '';
       input.value = entry.content || '';
       selectComposerCat(normalizeCat(entry.category), true);
       for (const im of (entry.images || [])) {
@@ -968,6 +1146,7 @@ async function openComposer(opts = {}) {
     }
   } else {
     if (hint) hint.style.display = 'none';
+    if (titleInput) titleInput.value = '';
     const savedDraft = (typeof opts.prefill === 'string') ? opts.prefill : (localStorage.getItem('suixinji_draft_text') || '');
     input.value = savedDraft;
     if (currentView === 'blog') {
@@ -1080,10 +1259,11 @@ async function saveComposerEntry() {
   const nowIso = new Date().toISOString();
   const device = /iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'iphone' : 'mac';
   const wasEdit = Boolean(editingEntryId);
+  const titleVal = (document.getElementById('composerTitleInput')?.value || '').trim();
   const todayWeather = getCachedTodayWeather();
   let entry = editingEntryId
-    ? { ...allEntries.find((e) => e.id === editingEntryId), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
-    : { id: genId(), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, weather: todayWeather || undefined, created_at: nowIso, updated_at: nowIso, deleted_at: null };
+    ? { ...allEntries.find((e) => e.id === editingEntryId), title: titleVal, content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
+    : { id: genId(), title: titleVal || undefined, content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, weather: todayWeather || undefined, created_at: nowIso, updated_at: nowIso, deleted_at: null };
   if (normalizeCat(entry.category) === 'journal' && typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof encryptJournalEntryForSave === 'function') {
     entry = await encryptJournalEntryForSave(entry);
   }

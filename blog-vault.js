@@ -6,7 +6,7 @@ const BLOG_AUTOLOCK_MS = 30 * 1000;
 
 let blogCryptoKey = null;
 let blogUnlocked = false;
-let blogPlainCache = new Map(); // id -> { content, tags }
+let blogPlainCache = new Map(); // id -> { title, content, tags }
 let blogYearFilter = 'all';
 let blogSearchQuery = '';
 let blogHiddenAt = 0;
@@ -296,11 +296,13 @@ async function migratePlaintextJournals() {
     if (!e || e.deleted_at || e.id === BLOG_META_ID) continue;
     if (normalizeCat(e.category) === 'journal' && !e.encrypted) {
       const enc = await aesEncryptJSON(blogCryptoKey, {
+        title: e.title || '',
         content: e.content || '',
         tags: e.tags || []
       });
       const updated = {
         ...e,
+        title: '',
         content: '',
         tags: [],
         encrypted: true,
@@ -327,12 +329,12 @@ async function decryptAllBlogEntries() {
     if (e.encrypted && e.iv && e.ct) {
       try {
         const plain = await aesDecryptJSON(blogCryptoKey, e.iv, e.ct);
-        blogPlainCache.set(e.id, { content: plain.content || '', tags: plain.tags || [] });
+        blogPlainCache.set(e.id, { title: plain.title || '', content: plain.content || '', tags: plain.tags || [] });
       } catch (_) {
-        blogPlainCache.set(e.id, { content: '（无法解密该条记录）', tags: [] });
+        blogPlainCache.set(e.id, { title: '', content: '（无法解密该条记录）', tags: [] });
       }
     } else {
-      blogPlainCache.set(e.id, { content: e.content || '', tags: e.tags || [] });
+      blogPlainCache.set(e.id, { title: e.title || '', content: e.content || '', tags: e.tags || [] });
     }
   }
 }
@@ -340,12 +342,14 @@ async function decryptAllBlogEntries() {
 async function encryptJournalEntryForSave(entryObj) {
   if (!blogCryptoKey) return entryObj;
   const enc = await aesEncryptJSON(blogCryptoKey, {
+    title: entryObj.title || '',
     content: entryObj.content || '',
     tags: entryObj.tags || []
   });
-  blogPlainCache.set(entryObj.id, { content: entryObj.content || '', tags: entryObj.tags || [] });
+  blogPlainCache.set(entryObj.id, { title: entryObj.title || '', content: entryObj.content || '', tags: entryObj.tags || [] });
   return {
     ...entryObj,
+    title: '',
     content: '',
     tags: [],
     encrypted: true,
@@ -357,7 +361,7 @@ async function encryptJournalEntryForSave(entryObj) {
 function getBlogDecryptedEntry(e) {
   if (!e) return e;
   const cached = blogPlainCache.get(e.id);
-  if (cached) return { ...e, content: cached.content, tags: cached.tags };
+  if (cached) return { ...e, title: cached.title || '', content: cached.content, tags: cached.tags };
   return e;
 }
 
@@ -509,7 +513,7 @@ async function renderBlogView() {
     list = list.filter((e) => parseEntryDateStr(e.created_at).startsWith(blogYearFilter));
   }
   if (blogSearchQuery) {
-    list = list.filter((e) => (e.content || '').toLowerCase().includes(blogSearchQuery));
+    list = list.filter((e) => ((e.title || '') + ' ' + (e.content || '')).toLowerCase().includes(blogSearchQuery));
   }
 
   const canBindBio = isWebAuthnSupported() && !getStoredWebAuthnCredId();
@@ -576,6 +580,7 @@ async function renderBlogView() {
       if (long) card.onclick = () => openReader(e.id);
       const singleThumbHtml = imgs.length === 1 ? `<img class="card-thumb" data-hash="${imgs[0].hash}" alt="" onclick="event.stopPropagation()" />` : '';
       const multiImgsHtml = imgs.length > 1 ? `<div class="card-multi-imgs" onclick="event.stopPropagation()">${imgs.map((im) => `<img data-hash="${im.hash}" alt="" />`).join('')}</div>` : '';
+      const titleHtml = e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '';
       card.innerHTML = `
         <div class="card-top">
           <div class="card-meta-left">
@@ -588,7 +593,7 @@ async function renderBlogView() {
           </div>
         </div>
         <div class="card-body">
-          <div class="card-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div>
+          <div style="flex:1;min-width:0;">${titleHtml}<div class="card-text ${long ? 'clamped' : ''}">${renderRichText(e.content)}</div></div>
           ${singleThumbHtml}
         </div>
         ${multiImgsHtml}

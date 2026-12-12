@@ -368,7 +368,8 @@
       <div class="flomo-handle"></div>
       <div class="flomo-edit-hint" id="composerEditHint" style="display:none;">正在编辑历史记录</div>
 
-      <textarea id="composerInput" class="flomo-textarea" placeholder="现在的想法是…" oninput="onComposerInput()"></textarea>
+      <input id="composerTitleInput" class="flomo-title-input" type="text" placeholder="标题（选填，留空将智能提炼）" />
+      <textarea id="composerInput" class="flomo-textarea" placeholder="现在的想法是…（支持 # 标题、**加粗**、> 引用、- 列表）" oninput="onComposerInput()"></textarea>
 
       <div class="flomo-media-strip" id="composerMediaRow"></div>
 
@@ -413,7 +414,10 @@
     <div class="reader-topbar">
       <button class="reader-back" onclick="closeReader()">‹ 返回</button>
       <div class="reader-top-meta" id="readerTopMeta">长文阅读</div>
-      <button class="reader-edit-btn" id="readerEditBtn">编辑</button>
+      <div class="reader-top-actions">
+        <button class="reader-edit-btn" id="readerRetitleBtn" title="智能提炼或重置标题">✦ 提炼标题</button>
+        <button class="reader-edit-btn" id="readerEditBtn">编辑</button>
+      </div>
     </div>
     <div class="reader-scroll" id="readerScroll"></div>
   </div>

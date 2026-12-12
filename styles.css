@@ -395,35 +395,91 @@ html, body {
 @keyframes readerSlideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 .reader-topbar {
   padding: calc(var(--safe-top) + 12px) 18px 12px;
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
   border-bottom: 0.5px solid var(--hairline);
   background: rgba(250, 248, 245, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
 }
 .reader-back, .reader-edit-btn {
   border: none; background: transparent; color: var(--ink); font-size: 15px; font-weight: 500;
-  cursor: pointer; padding: 4px 6px; font-family: var(--font-sans);
+  cursor: pointer; padding: 4px 8px; font-family: var(--font-sans); border-radius: 8px;
 }
-.reader-edit-btn { color: var(--ink-2); font-size: 14px; }
+.reader-edit-btn { color: var(--ink-2); font-size: 13.5px; }
+.reader-edit-btn:hover { background: rgba(26, 25, 23, 0.05); color: var(--ink); }
+.reader-top-actions { display: flex; align-items: center; gap: 2px; }
 .reader-top-meta { font-size: 13px; color: var(--ink-3); }
 .reader-scroll {
   flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
   padding: 26px 24px calc(54px + var(--safe-bottom));
-  max-width: 660px; width: 100%; margin: 0 auto;
+  max-width: 680px; width: 100%; margin: 0 auto;
 }
 .reader-meta-line {
   display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3);
-  margin-bottom: 14px; font-variant-numeric: tabular-nums;
+  margin-bottom: 12px; font-variant-numeric: tabular-nums;
 }
+.reader-title-wrap { margin: 0 0 22px; }
 .reader-lead-title {
-  font-family: var(--font-serif); font-size: 22px; font-weight: 600;
-  line-height: 1.48; letter-spacing: -0.01em; color: var(--ink); margin: 0 0 22px;
+  font-family: var(--font-serif); font-size: 24px; font-weight: 600;
+  line-height: 1.44; letter-spacing: -0.015em; color: var(--ink); margin: 0;
+  padding: 3px 6px; margin-left: -6px; border-radius: 8px; cursor: text;
+  transition: background 0.15s ease;
+}
+.reader-lead-title:hover { background: rgba(26, 25, 23, 0.035); }
+.reader-title-hint { font-size: 11px; color: var(--ink-3); margin-top: 4px; }
+.reader-title-input {
+  width: 100%; font-family: var(--font-serif); font-size: 24px; font-weight: 600;
+  line-height: 1.44; letter-spacing: -0.015em; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 10px;
+  padding: 4px 10px; outline: none;
 }
 .reader-images { display: grid; gap: 10px; margin-bottom: 22px; }
 .reader-images img { width: 100%; max-height: 360px; object-fit: cover; border-radius: 16px; cursor: zoom-in; }
+.reader-body { font-size: 16.5px; line-height: 1.88; letter-spacing: 0.015em; color: #262421; }
 .reader-body p {
-  font-size: 16.5px; line-height: 1.92; letter-spacing: 0.015em;
-  color: #262421; margin: 0 0 16px; word-break: break-word;
+  font-size: 16.5px; line-height: 1.88; letter-spacing: 0.015em;
+  color: #262421; margin: 0 0 15px; word-break: break-word;
 }
+.reader-body h2.md-h1 {
+  font-family: var(--font-serif); font-size: 21px; font-weight: 600; line-height: 1.45;
+  color: var(--ink); margin: 28px 0 12px; padding-bottom: 6px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.reader-body h3.md-h2 {
+  font-family: var(--font-serif); font-size: 18.5px; font-weight: 600; line-height: 1.48;
+  color: var(--ink); margin: 22px 0 10px;
+}
+.reader-body h4.md-h3 {
+  font-size: 16.5px; font-weight: 600; line-height: 1.5;
+  color: var(--ink); margin: 18px 0 8px;
+}
+.reader-body h2.md-h1:first-child,
+.reader-body h3.md-h2:first-child,
+.reader-body h4.md-h3:first-child { margin-top: 4px; }
+.reader-body strong { font-weight: 600; color: var(--ink); }
+.reader-body em { font-style: italic; color: #3B3732; }
+.reader-body code.md-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px;
+  background: rgba(26, 25, 23, 0.06); padding: 1.5px 5px; border-radius: 5px; color: #7C3F23;
+}
+.reader-body pre.md-code-block {
+  background: #F2EFEA; border: 0.5px solid var(--hairline); border-radius: 12px;
+  padding: 12px 14px; overflow-x: auto; margin: 12px 0 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; color: var(--ink);
+}
+.reader-body blockquote.md-quote {
+  margin: 14px 0 16px; padding: 10px 14px; border-left: 3px solid var(--accent);
+  background: rgba(217, 119, 69, 0.06); border-radius: 0 10px 10px 0;
+  color: #4A453E; font-size: 15.5px; line-height: 1.78;
+}
+.reader-body ul.md-list, .reader-body ol.md-list {
+  margin: 8px 0 16px; padding-left: 22px;
+}
+.reader-body ul.md-list li, .reader-body ol.md-list li {
+  margin-bottom: 6px; line-height: 1.8; color: #262421;
+}
+.reader-body hr.md-hr {
+  border: none; height: 0.5px; background: var(--hairline-strong); margin: 22px 0;
+}
+.reader-body a.md-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .reader-struct-block {
   background: var(--surface); border: 0.5px solid var(--hairline); border-radius: 14px;
   padding: 12px 15px; margin: 14px 0 18px; display: flex; flex-direction: column; gap: 7px;
@@ -435,6 +491,22 @@ html, body {
   font-size: 12.5px; color: var(--ink-3);
 }
 
+.card-entry-title {
+  font-family: var(--font-serif); font-size: 16px; font-weight: 600;
+  color: var(--ink); margin: 0 0 6px; line-height: 1.42;
+}
+.card-text strong, .mag-entry-text strong { font-weight: 600; color: var(--ink); }
+.card-text code.md-inline-code, .mag-entry-text code.md-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+  background: rgba(26, 25, 23, 0.055); padding: 1px 4px; border-radius: 4px;
+}
+.flomo-title-input {
+  width: 100%; border: none; border-bottom: 0.5px solid var(--hairline); outline: none;
+  background: transparent; font-family: var(--font-serif); font-size: 16.5px; font-weight: 600;
+  color: var(--ink); padding: 4px 2px 8px; margin-bottom: 6px;
+}
+.flomo-title-input::placeholder { color: var(--ink-3); font-weight: 400; font-family: var(--font-sans); font-size: 13.5px; }
+
 /* ==================== Flomo-Style Centered Floating Composer ==================== */
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 90; background: rgba(20, 19, 17, 0.36);
@@ -443,7 +515,7 @@ html, body {
 }
 .sheet-backdrop.open { display: flex; }
 .flomo-card {
-  width: 100%; max-width: 480px; background: rgba(255, 254, 252, 0.97);
+  width: 100%; max-width: 520px; background: rgba(255, 254, 252, 0.97);
   border-radius: 24px; border: 0.5px solid rgba(255, 255, 255, 0.92);
   box-shadow: 0 22px 58px rgba(20, 18, 15, 0.22), 0 2px 8px rgba(20, 18, 15, 0.08);
   padding: 10px 16px 14px; display: flex; flex-direction: column;
@@ -462,7 +534,7 @@ html, body {
 .flomo-handle { width: 34px; height: 3.5px; border-radius: 999px; background: rgba(26, 25, 23, 0.14); margin: 0 auto 10px; }
 .flomo-edit-hint { font-size: 11.5px; color: var(--accent); text-align: center; margin: -4px 0 6px; font-weight: 500; }
 .flomo-textarea {
-  width: 100%; min-height: 128px; max-height: 36vh; border: none; outline: none; resize: none;
+  width: 100%; min-height: 140px; max-height: 46vh; border: none; outline: none; resize: none;
   background: transparent; font-family: var(--font-sans); font-size: 16px; line-height: 1.72;
   color: var(--ink); caret-color: var(--accent); padding: 2px 2px 8px;
 }
