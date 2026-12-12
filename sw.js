@@ -1,8 +1,10 @@
-const CACHE_NAME = 'suixinji-v11';
+const CACHE_NAME = 'suixinji-v12';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './github-sync.js',
+  './blog-vault.js',
   './app.js',
   './lifeos.js',
   './manifest.json',

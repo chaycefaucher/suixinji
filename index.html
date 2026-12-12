@@ -38,6 +38,10 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           时光日历
         </button>
+        <button class="side-nav-btn" id="sideBlogBtn" data-view="blog" onclick="requestOpenBlog()">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          Blog
+        </button>
         <button class="side-nav-btn" data-view="settings" onclick="switchView('settings')">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
           同步与数据
@@ -90,6 +94,7 @@
         <div class="segmented" role="tablist">
           <button id="segMagazine" class="active" onclick="switchView('magazine')">杂志</button>
           <button id="segStream" onclick="switchView('stream')">流式</button>
+          <button id="segBlog" onclick="requestOpenBlog()">Blog</button>
         </div>
 
         <button class="icon-btn" aria-label="同步与数据" onclick="switchView('settings')">
@@ -131,7 +136,7 @@
           <div class="filter-tabs" id="filterTabs">
             <button class="filter-tab active" data-cat="all" onclick="setStreamCat('all')">全部</button>
             <button class="filter-tab" data-cat="idea" onclick="setStreamCat('idea')">想法</button>
-            <button class="filter-tab" data-cat="journal" onclick="setStreamCat('journal')">日志</button>
+            <button class="filter-tab" id="streamJournalTab" data-cat="journal" style="display:none;" onclick="setStreamCat('journal')">日志</button>
             <button class="filter-tab" data-cat="secret" onclick="setStreamCat('secret')">密钥</button>
             <button class="filter-tab" data-cat="note" onclick="setStreamCat('note')">笔记</button>
             <button class="filter-tab" data-cat="life" onclick="setStreamCat('life')">生活</button>
@@ -181,6 +186,10 @@
 
             <div class="memory-card" id="memoryCard"></div>
           </div>
+        </section>
+
+        <section id="view-blog" class="view-section">
+          <div id="blogRoot"></div>
         </section>
 
         <section id="view-settings" class="view-section">
@@ -419,9 +428,34 @@
   <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
     <img id="lightboxImg" src="" alt="" />
   </div>
+  <!-- Blog Passcode / Face ID Gate Modal -->
+  <div class="sheet-backdrop" id="blogGateModal" onclick="if(event.target===this) closeBlogGateModal()">
+    <div class="blog-gate-card">
+      <div class="blog-gate-head">
+        <div>
+          <div class="blog-gate-title" id="blogGateTitle">进入 Blog</div>
+          <div class="blog-gate-sub" id="blogGateSub">使用 Face ID 或口令解锁</div>
+        </div>
+        <button class="icon-btn" onclick="closeBlogGateModal()" aria-label="关闭">✕</button>
+      </div>
+      <button class="blog-bio-btn" id="blogBioUnlockBtn" style="display:none;" onclick="unlockBlogWithBiometric()">Face ID 扫脸进入</button>
+      <input id="blogPassInput" class="blog-pass-input" type="password" autocomplete="current-password" placeholder="输入口令" onkeydown="if(event.key==='Enter') handleBlogGateSubmit()" />
+      <input id="blogPassConfirm" class="blog-pass-input" type="password" style="display:none;margin-top:8px;" placeholder="再次输入口令确认" onkeydown="if(event.key==='Enter') handleBlogGateSubmit()" />
+      <label class="blog-bind-row" id="blogBindBioRow" style="display:none;">
+        <input type="checkbox" id="blogBindBioCheck" checked />
+        <span>同时绑定本机 Face ID / 触控 ID（下次免输口令）</span>
+      </label>
+      <div class="blog-gate-actions">
+        <button class="pill-btn" onclick="closeBlogGateModal()">取消</button>
+        <button class="lo-primary-btn" id="blogSubmitBtn" style="padding:8px 20px;font-size:13.5px;" onclick="handleBlogGateSubmit()">进入 Blog</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="./github-sync.js"></script>
+  <script src="./blog-vault.js"></script>
   <script src="./app.js"></script>
   <script src="./lifeos.js"></script>
 </body>

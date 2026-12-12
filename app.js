@@ -84,6 +84,9 @@ function entryTimeMs(e) {
 async function loadLocalEntries() {
   const rows = await idbGetAll('entries');
   allEntries = rows.sort((a, b) => entryTimeMs(b) - entryTimeMs(a));
+  if (typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof decryptAllBlogEntries === 'function') {
+    await decryptAllBlogEntries();
+  }
 }
 
 async function getMediaObjectURL(hash) {
@@ -146,9 +149,10 @@ function extractTags(text) {
 
 function autoClassify(text) {
   const t = (text || '').toLowerCase();
+  if (currentView === 'blog') return 'journal';
   if (/(#密钥|密钥|密码|token|api[_\s-]?key|secret|验证码|账号密码)/.test(t)) return 'secret';
   if (/(#选题|选题|脚本|爆款|视频|口播|标题|开头|涨粉)/.test(t)) return 'topic';
-  if (/(#日志|日志|复盘|今日总结|周报|月报|打卡)/.test(t)) return 'journal';
+  if (typeof blogUnlocked !== 'undefined' && blogUnlocked && /(#日志|日志|复盘|今日总结|周报|月报|打卡)/.test(t)) return 'journal';
   if (/(#笔记|书摘|摘录|架构|方案|流程|方法论|知识点|备忘)/.test(t)) return 'note';
   if (/(#生活|#饮食|早饭|早餐|午饭|午餐|晚饭|晚餐|吃了|火锅|咖啡|奶茶|外卖|散步|运动|旅行)/.test(t)) return 'life';
   return 'idea';
@@ -177,7 +181,7 @@ function showToast(msg, undoFn) {
   el._timer = setTimeout(() => el.classList.remove('show'), undoFn ? 4200 : 2200);
 }
 
-function activeEntries() { return allEntries.filter((e) => !e.deleted_at); }
+function activeEntries() { return allEntries.filter((e) => !e.deleted_at && e.category !== '__meta__' && normalizeCat(e.category) !== 'journal' && !e.encrypted); }
 
 async function sha256Hex(buffer) {
   if (crypto && crypto.subtle) {
@@ -242,6 +246,10 @@ async function handleImageFiles(fileList) {
 }
 
 function switchView(view) {
+  if (view === 'blog' && (typeof blogUnlocked === 'undefined' || !blogUnlocked)) {
+    if (typeof requestOpenBlog === 'function') requestOpenBlog();
+    return;
+  }
   currentView = view;
   document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
   const sec = document.getElementById('view-' + view);
@@ -250,8 +258,9 @@ function switchView(view) {
   if (vc) vc.classList.toggle('wide-workbench', view.startsWith('lifeos-'));
   document.getElementById('segMagazine').classList.toggle('active', view === 'magazine');
   document.getElementById('segStream').classList.toggle('active', view === 'stream');
+  document.getElementById('segBlog')?.classList.toggle('active', view === 'blog');
   document.querySelectorAll('.side-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  document.getElementById('floatingDock').style.display = (view === 'magazine' || view === 'stream') ? 'flex' : 'none';
+  document.getElementById('floatingDock').style.display = (view === 'magazine' || view === 'stream' || view === 'blog') ? 'flex' : 'none';
   renderAll();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -769,9 +778,11 @@ async function renderSettingsStats() {
 
 function renderAll() {
   renderSidebarTags();
+  if (typeof updateBlogStatusUI === 'function') updateBlogStatusUI();
   if (currentView === 'magazine') renderMagazine();
   else if (currentView === 'stream') renderStream();
   else if (currentView === 'calendar') renderCalendar();
+  else if (currentView === 'blog' && typeof renderBlogView === 'function') renderBlogView();
   else if (currentView === 'settings') renderSettingsStats();
   else if (currentView.startsWith('lifeos-') && typeof renderLifeOSView === 'function') renderLifeOSView(currentView);
 }
@@ -863,8 +874,9 @@ function autoFormatReaderBody(text, skipFirstLine) {
 }
 
 async function openReader(id) {
-  const e = allEntries.find((x) => x.id === id);
-  if (!e) return;
+  const rawE = allEntries.find((x) => x.id === id);
+  if (!rawE) return;
+  const e = (rawE.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(rawE) : rawE;
   const c = CATS[normalizeCat(e.category)];
   const { title, usedFirstLine } = smartExtractTitle(e.content || '');
   document.getElementById('readerTopMeta').textContent = `${c.label} · ${(e.content || '').length} 字`;
@@ -943,7 +955,8 @@ async function openComposer(opts = {}) {
   if (sendBtn) sendBtn.classList.remove('launching');
 
   if (editingEntryId) {
-    const entry = allEntries.find((e) => e.id === editingEntryId);
+    const rawEntry = allEntries.find((e) => e.id === editingEntryId);
+    const entry = (rawEntry && rawEntry.encrypted && typeof getBlogDecryptedEntry === 'function') ? getBlogDecryptedEntry(rawEntry) : rawEntry;
     if (entry) {
       if (hint) hint.style.display = 'block';
       input.value = entry.content || '';
@@ -957,7 +970,11 @@ async function openComposer(opts = {}) {
     if (hint) hint.style.display = 'none';
     const savedDraft = (typeof opts.prefill === 'string') ? opts.prefill : (localStorage.getItem('suixinji_draft_text') || '');
     input.value = savedDraft;
-    selectComposerCat(savedDraft ? autoClassify(savedDraft) : 'idea', false);
+    if (currentView === 'blog') {
+      selectComposerCat('journal', true);
+    } else {
+      selectComposerCat(savedDraft ? autoClassify(savedDraft) : 'idea', false);
+    }
   }
   try { localStorage.setItem('suixinji_draft_open', '1'); } catch (_) {}
   renderComposerMedia();
@@ -1004,7 +1021,9 @@ function selectComposerCat(cat, lock) {
 }
 
 function cycleComposerCat() {
-  const next = CAT_KEYS[(CAT_KEYS.indexOf(composerCat) + 1) % CAT_KEYS.length];
+  const allowed = (typeof blogUnlocked !== 'undefined' && blogUnlocked) ? CAT_KEYS : CAT_KEYS.filter((k) => k !== 'journal');
+  const idx = allowed.indexOf(composerCat);
+  const next = allowed[(idx + 1) % allowed.length];
   selectComposerCat(next, true);
 }
 
@@ -1062,9 +1081,12 @@ async function saveComposerEntry() {
   const device = /iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'iphone' : 'mac';
   const wasEdit = Boolean(editingEntryId);
   const todayWeather = getCachedTodayWeather();
-  const entry = editingEntryId
+  let entry = editingEntryId
     ? { ...allEntries.find((e) => e.id === editingEntryId), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
     : { id: genId(), content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, weather: todayWeather || undefined, created_at: nowIso, updated_at: nowIso, deleted_at: null };
+  if (normalizeCat(entry.category) === 'journal' && typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof encryptJournalEntryForSave === 'function') {
+    entry = await encryptJournalEntryForSave(entry);
+  }
 
   await idbPut('entries', entry);
   try { localStorage.removeItem('suixinji_draft_open'); localStorage.removeItem('suixinji_draft_text'); } catch (_) {}
