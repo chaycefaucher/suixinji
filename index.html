@@ -241,6 +241,19 @@
             </div>
           </div>
 
+          <div class="settings-group-label" style="display:flex;justify-content:space-between;align-items:center;padding-right:4px;">
+            <span>分类管理</span>
+            <button onclick="resetDefaultCategories()" style="border:none;background:transparent;color:var(--ink-3);font-size:12px;cursor:pointer;">恢复默认</button>
+          </div>
+          <div class="settings-card">
+            <div id="settingsCatList" class="cat-mgr-list"></div>
+            <div class="cat-mgr-add-row">
+              <button type="button" id="newCatColorBtn" class="cat-color-btn" style="background:#5C85A6;" onclick="cycleNewCatColor()" title="点击切换颜色"></button>
+              <input id="newCatNameInput" type="text" maxlength="10" placeholder="新增分类名称（如：读书、复盘）" onkeydown="if(event.key==='Enter') addCustomCategory()" />
+              <button type="button" class="pill-btn" onclick="addCustomCategory()">添加</button>
+            </div>
+          </div>
+
           <div class="settings-group-label">定期备份</div>
           <div class="settings-card">
             <div class="settings-row" style="cursor:default;">

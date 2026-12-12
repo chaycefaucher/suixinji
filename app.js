@@ -1,17 +1,83 @@
 const DB_NAME = 'suixinji_local_db';
 const DB_VERSION = 1;
-const CATS = {
-  idea:    { label: '想法', color: 'var(--dot-idea)' },
-  journal: { label: '日志', color: 'var(--dot-journal)' },
-  secret:  { label: '密钥', color: 'var(--dot-secret)' },
-  note:    { label: '笔记', color: 'var(--dot-note)' },
-  life:    { label: '生活', color: 'var(--dot-life)' },
-  topic:   { label: '选题', color: 'var(--dot-topic)' }
-};
+const CAT_META_ID = '__cat_config_meta__';
+const CAT_STORAGE_KEY = 'suixinji_custom_cats_v1';
+const CAT_PALETTE = ['#C68B59', '#6E8B74', '#8A6A8C', '#5B7083', '#C87D55', '#B8734B', '#5C85A6', '#A86464', '#7C8C58', '#8B7B6B'];
+const DEFAULT_CAT_LIST = [
+  { key: 'idea',    label: '想法', color: '#C68B59', locked: true },
+  { key: 'journal', label: '日志', color: '#6E8B74', locked: true },
+  { key: 'secret',  label: '密钥', color: '#8A6A8C' },
+  { key: 'note',    label: '笔记', color: '#5B7083' },
+  { key: 'life',    label: '生活', color: '#C87D55' },
+  { key: 'topic',   label: '选题', color: '#B8734B' }
+];
+let CATS = {};
+let CAT_KEYS = [];
+let newCatColorIdx = 6;
+
+function applyCategoryList(list) {
+  const nextCats = {};
+  const nextKeys = [];
+  const safeList = Array.isArray(list) && list.length ? list : DEFAULT_CAT_LIST;
+  for (const item of safeList) {
+    if (!item || !item.key || !item.label) continue;
+    if (nextCats[item.key]) continue;
+    nextCats[item.key] = { label: String(item.label).trim(), color: item.color || '#C68B59', locked: Boolean(item.locked) };
+    nextKeys.push(item.key);
+  }
+  for (const def of DEFAULT_CAT_LIST) {
+    if (def.locked && !nextCats[def.key]) {
+      nextCats[def.key] = { label: def.label, color: def.color, locked: true };
+      nextKeys.unshift(def.key);
+    }
+  }
+  CATS = nextCats;
+  CAT_KEYS = nextKeys;
+}
+
+function loadCategoryConfigFromLocal() {
+  try {
+    const raw = localStorage.getItem(CAT_STORAGE_KEY);
+    if (raw) { applyCategoryList(JSON.parse(raw)); return; }
+  } catch (_) {}
+  applyCategoryList(DEFAULT_CAT_LIST);
+}
+loadCategoryConfigFromLocal();
+
+function syncCategoryConfigFromEntries() {
+  const meta = allEntries.find((e) => e && e.id === CAT_META_ID && !e.deleted_at);
+  if (meta && Array.isArray(meta.categories) && meta.categories.length) {
+    applyCategoryList(meta.categories);
+    try { localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(meta.categories)); } catch (_) {}
+  }
+}
+
+async function persistCategoryConfig() {
+  const list = CAT_KEYS.map((k) => ({ key: k, label: CATS[k].label, color: CATS[k].color, locked: Boolean(CATS[k].locked) }));
+  try { localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify(list)); } catch (_) {}
+  const nowIso = new Date().toISOString();
+  const existing = allEntries.find((e) => e && e.id === CAT_META_ID);
+  const metaEntry = {
+    id: CAT_META_ID,
+    category: '__meta__',
+    content: '',
+    tags: [],
+    images: [],
+    categories: list,
+    created_at: existing?.created_at || nowIso,
+    updated_at: nowIso,
+    deleted_at: null
+  };
+  await idbPut('entries', metaEntry);
+  await loadLocalEntries();
+  renderAll();
+  syncWithServer(false);
+}
+
 function normalizeCat(cat) {
   if (CATS[cat]) return cat;
-  if (cat === 'inspiration') return 'topic';
-  if (cat === 'daily' || cat === 'food') return 'life';
+  if (cat === 'inspiration' && CATS.topic) return 'topic';
+  if ((cat === 'daily' || cat === 'food') && CATS.life) return 'life';
   return 'idea';
 }
 const WEEKDAYS = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
@@ -84,6 +150,7 @@ function entryTimeMs(e) {
 async function loadLocalEntries() {
   const rows = await idbGetAll('entries');
   allEntries = rows.sort((a, b) => entryTimeMs(b) - entryTimeMs(a));
+  syncCategoryConfigFromEntries();
   if (typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof decryptAllBlogEntries === 'function') {
     await decryptAllBlogEntries();
   }
@@ -154,8 +221,10 @@ function renderInlineMarkdown(text) {
 
 function renderRichText(text) {
   const lines = (text || '').split('\n').map((line) => {
-    const mHead = line.match(/^#{1,3}\s+(.+)$/);
-    if (mHead) return `<strong>${renderInlineMarkdown(mHead[1])}</strong>`;
+    const mH1 = line.match(/^#\s+(.+)$/);
+    if (mH1) return `<span class="card-md-h1">${renderInlineMarkdown(mH1[1])}</span>`;
+    const mH2 = line.match(/^#{2,3}\s+(.+)$/);
+    if (mH2) return `<span class="card-md-h2">${renderInlineMarkdown(mH2[1])}</span>`;
     const mQuote = line.match(/^>\s+(.+)$/);
     if (mQuote) return renderInlineMarkdown(mQuote[1]);
     return renderInlineMarkdown(line);
@@ -585,7 +654,19 @@ function filterByTag(tag) { activeTag = tag; streamLimit = 60; if (currentView !
 function clearTagFilter() { activeTag = null; streamLimit = 60; renderStream(); }
 function loadMoreStream() { streamLimit += 80; renderStream(); }
 
+function renderStreamFilterTabs() {
+  const wrap = document.getElementById('filterTabs');
+  if (!wrap) return;
+  if (streamCat !== 'all' && (!CATS[streamCat] || streamCat === 'journal')) streamCat = 'all';
+  const visibleKeys = CAT_KEYS.filter((k) => k !== 'journal');
+  wrap.innerHTML = [
+    `<button class="filter-tab ${streamCat === 'all' ? 'active' : ''}" data-cat="all" onclick="setStreamCat('all')">全部</button>`,
+    ...visibleKeys.map((k) => `<button class="filter-tab ${streamCat === k ? 'active' : ''}" data-cat="${escapeHTML(k)}" onclick="setStreamCat('${escapeHTML(k)}')">${escapeHTML(CATS[k].label)}</button>`)
+  ].join('');
+}
+
 async function renderStream() {
+  renderStreamFilterTabs();
   const tagBar = document.getElementById('activeTagBar');
   if (activeTag) { tagBar.classList.add('show'); document.getElementById('activeTagLabel').textContent = `当前筛选：#${activeTag}`; }
   else tagBar.classList.remove('show');
@@ -789,7 +870,93 @@ function renderSidebarTags() {
     : '<span style="font-size:12px;color:var(--ink-3);">输入 #标签 自动归档</span>';
 }
 
+function renderSettingsCategories() {
+  const box = document.getElementById('settingsCatList');
+  if (!box) return;
+  const counts = {};
+  for (const e of allEntries) {
+    if (!e || e.deleted_at || e.category === '__meta__') continue;
+    const k = normalizeCat(e.category);
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  box.innerHTML = CAT_KEYS.map((k) => {
+    const c = CATS[k];
+    const cnt = counts[k] || 0;
+    const badge = k === 'journal' ? 'Blog 加密' : (k === 'idea' ? '默认' : `${cnt} 条`);
+    const delBtn = c.locked
+      ? `<span class="cat-mgr-badge">${badge}</span>`
+      : `<span class="cat-mgr-badge">${badge}</span><button type="button" class="cat-mgr-del" onclick="deleteCustomCategory('${escapeHTML(k)}')">删除</button>`;
+    return `
+      <div class="cat-mgr-row">
+        <button type="button" class="cat-color-btn" style="background:${escapeHTML(c.color)};" onclick="cycleCategoryColor('${escapeHTML(k)}')" title="点击切换圆点颜色"></button>
+        <input type="text" class="cat-mgr-input" maxlength="10" value="${escapeHTML(c.label)}" onchange="renameCategory('${escapeHTML(k)}', this.value)" onkeydown="if(event.key==='Enter') this.blur()" />
+        ${delBtn}
+      </div>
+    `;
+  }).join('');
+  const addBtn = document.getElementById('newCatColorBtn');
+  if (addBtn) addBtn.style.background = CAT_PALETTE[newCatColorIdx % CAT_PALETTE.length];
+}
+
+async function renameCategory(key, newLabel) {
+  if (!CATS[key]) return;
+  const clean = (newLabel || '').trim();
+  if (!clean) { renderSettingsCategories(); showToast('分类名称不能为空'); return; }
+  if (clean === CATS[key].label) return;
+  CATS[key].label = clean;
+  await persistCategoryConfig();
+  showToast('已更新分类名称：' + clean);
+}
+
+async function cycleCategoryColor(key) {
+  if (!CATS[key]) return;
+  const cur = CATS[key].color;
+  const idx = CAT_PALETTE.indexOf(cur);
+  CATS[key].color = CAT_PALETTE[(idx + 1) % CAT_PALETTE.length];
+  await persistCategoryConfig();
+}
+
+function cycleNewCatColor() {
+  newCatColorIdx = (newCatColorIdx + 1) % CAT_PALETTE.length;
+  const btn = document.getElementById('newCatColorBtn');
+  if (btn) btn.style.background = CAT_PALETTE[newCatColorIdx];
+}
+
+async function addCustomCategory() {
+  const inp = document.getElementById('newCatNameInput');
+  const label = (inp?.value || '').trim();
+  if (!label) { showToast('请输入新分类名称'); return; }
+  if (CAT_KEYS.some((k) => CATS[k].label === label)) { showToast('已存在同名分类'); return; }
+  const key = 'cat_' + Date.now().toString(36).slice(-5);
+  CATS[key] = { label, color: CAT_PALETTE[newCatColorIdx % CAT_PALETTE.length], locked: false };
+  CAT_KEYS.push(key);
+  newCatColorIdx = (newCatColorIdx + 1) % CAT_PALETTE.length;
+  if (inp) inp.value = '';
+  await persistCategoryConfig();
+  showToast('已添加分类：' + label);
+}
+
+async function deleteCustomCategory(key) {
+  if (!CATS[key] || CATS[key].locked) return;
+  const label = CATS[key].label;
+  if (!confirm(`确定删除分类「${label}」吗？该分类下原有记录将自动归入「${CATS.idea.label}」。`)) return;
+  delete CATS[key];
+  CAT_KEYS = CAT_KEYS.filter((k) => k !== key);
+  if (streamCat === key) streamCat = 'all';
+  if (composerCat === key) composerCat = 'idea';
+  await persistCategoryConfig();
+  showToast('已删除分类：' + label);
+}
+
+async function resetDefaultCategories() {
+  if (!confirm('恢复为默认 6 个分类吗？（不会删除任何笔记内容）')) return;
+  applyCategoryList(DEFAULT_CAT_LIST);
+  await persistCategoryConfig();
+  showToast('已恢复默认分类');
+}
+
 async function renderSettingsStats() {
+  renderSettingsCategories();
   const textBytes = new Blob([JSON.stringify(allEntries)]).size;
   const allMedia = await idbGetAll('media');
   const mediaBytes = allMedia.reduce((acc, m) => acc + (m.blob ? m.blob.size : 0), 0);
@@ -806,6 +973,7 @@ async function renderSettingsStats() {
 
 function renderAll() {
   renderSidebarTags();
+  renderStreamFilterTabs();
   if (typeof updateBlogStatusUI === 'function') updateBlogStatusUI();
   if (currentView === 'magazine') renderMagazine();
   else if (currentView === 'stream') renderStream();
@@ -815,7 +983,6 @@ function renderAll() {
   else if (currentView.startsWith('lifeos-') && typeof renderLifeOSView === 'function') renderLifeOSView(currentView);
 }
 
-const CAT_KEYS = ['idea', 'journal', 'secret', 'note', 'life', 'topic'];
 const SUCCESS_QUOTES = ['记录改变世界', '日积月累，终成大事'];
 let _audioCtx = null;
 
