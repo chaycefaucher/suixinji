@@ -204,14 +204,23 @@ async function setupNewBlogVault(passcode, bindBio) {
   await migratePlaintextJournals();
   await decryptAllBlogEntries();
 
+  if (isMobileIOS() && !isWebAuthnSupported()) {
+    lockBlogVault(true);
+    showToast('当前环境不支持设备验证');
+    return false;
+  }
   if (bindBio && isWebAuthnSupported()) {
     const ok = await enrollDeviceBiometric();
+    if (!ok && isMobileIOS()) {
+      lockBlogVault(true);
+      showToast('需先完成设备验证');
+      return false;
+    }
     showToast(ok ? 'Blog 已开启并绑定面容/触控 ID' : 'Blog 已开启（可在顶部重新绑定面容）');
   } else {
     showToast('Blog 已开启');
   }
-  closeBlogGateModal();
-  enterBlogViewDirect();
+  await completeBlogUnlock();
   syncWithServer(false);
   return true;
 }
@@ -231,13 +240,18 @@ async function unlockBlogWithPasscode(passcode, alsoBindBio) {
     blogUnlocked = true;
     await migratePlaintextJournals();
     await decryptAllBlogEntries();
-    if (alsoBindBio && isWebAuthnSupported()) {
+    if (isMobileIOS() && !getStoredWebAuthnCredId()) {
+      if (!isWebAuthnSupported() || !await enrollDeviceBiometric()) {
+        lockBlogVault(true);
+        showToast('需先完成设备验证');
+        return false;
+      }
+    } else if (alsoBindBio && isWebAuthnSupported()) {
       await enrollDeviceBiometric();
     } else if (getStoredWebAuthnCredId()) {
       await saveDeviceBlogKey(key);
     }
-    closeBlogGateModal();
-    enterBlogViewDirect();
+    await completeBlogUnlock();
     return true;
   } catch (_) {
     showToast('密码不正确');
@@ -248,17 +262,17 @@ async function unlockBlogWithPasscode(passcode, alsoBindBio) {
 async function unlockBlogWithBiometric() {
   const meta = getBlogVaultMeta();
   if (!meta) {
-    openBlogGateModal();
+    if (!isMobileIOS() || !getStoredWebAuthnCredId()) openBlogGateModal();
     return false;
   }
   const storedKey = await loadDeviceBlogKey();
   if (!storedKey || !getStoredWebAuthnCredId()) {
-    openBlogGateModal();
+    if (!isMobileIOS() || !getStoredWebAuthnCredId()) openBlogGateModal();
     return false;
   }
   const verified = await verifyDeviceBiometric();
   if (!verified) {
-    openBlogGateModal();
+    if (!isMobileIOS() || !getStoredWebAuthnCredId()) openBlogGateModal();
     return false;
   }
   try {
@@ -268,19 +282,40 @@ async function unlockBlogWithBiometric() {
     blogUnlocked = true;
     await migratePlaintextJournals();
     await decryptAllBlogEntries();
-    closeBlogGateModal();
-    enterBlogViewDirect();
+    await completeBlogUnlock();
     return true;
   } catch (_) {
-    openBlogGateModal();
+    if (!isMobileIOS() || !getStoredWebAuthnCredId()) openBlogGateModal();
     return false;
   }
 }
 
 function lockBlogVault(silent = false) {
+  stopReading();
+  if (draftSession?.blog) { flushDraft(); draftSession=null; }
+  closeRecovery();
   blogCryptoKey = null;
   blogUnlocked = false;
   blogPlainCache.clear();
+  blogSearchQuery='';
+  for (const url of blogPhotoCache.values()) URL.revokeObjectURL(url);
+  blogPhotoCache.clear();
+  document.getElementById('blogRoot').replaceChildren();
+  document.getElementById('lightbox').classList.remove('open');
+  document.getElementById('lightboxImg').removeAttribute('src');
+  if (readerState.cat==='journal' || allEntries.some(e=>e.id===readerState.id && e.category==='journal') || currentView==='blog') {
+    closeReader();
+    document.getElementById('readerScroll').replaceChildren();
+    document.getElementById('readerTopMeta').textContent='';
+    Object.assign(readerState,{base:null,cat:'idea',origTitle:'',origContent:'',origTagsKey:'',images:[],tags:[]});
+  }
+  if (composerCat==='journal') {
+    closeComposer();
+    draftImages=[];
+    renderComposerMedia();
+    document.getElementById('composerInput').value='';
+    document.getElementById('composerTitleInput').value='';
+  }
   updateBlogStatusUI();
   if (currentView === 'blog') {
     switchView('magazine');
@@ -321,31 +356,36 @@ async function migratePlaintextJournals() {
 }
 
 async function decryptAllBlogEntries() {
-  blogPlainCache.clear();
-  if (!blogCryptoKey) return;
+  const key=blogCryptoKey;
+  const source=allEntries;
+  const next=new Map();
+  if (!key) return;
   for (const e of allEntries) {
     if (!e || e.deleted_at || e.id === BLOG_META_ID) continue;
     if (normalizeCat(e.category) !== 'journal') continue;
     if (e.encrypted && e.iv && e.ct) {
       try {
-        const plain = await aesDecryptJSON(blogCryptoKey, e.iv, e.ct);
-        blogPlainCache.set(e.id, { title: plain.title || '', content: plain.content || '', tags: plain.tags || [] });
+        const plain = await aesDecryptJSON(key, e.iv, e.ct);
+        next.set(e.id, { title: plain.title || '', content: plain.content || '', tags: plain.tags || [] });
       } catch (_) {
-        blogPlainCache.set(e.id, { title: '', content: '（无法解密该条记录）', tags: [] });
+        continue;
       }
     } else {
-      blogPlainCache.set(e.id, { title: e.title || '', content: e.content || '', tags: e.tags || [] });
+      next.set(e.id, { title: e.title || '', content: e.content || '', tags: e.tags || [] });
     }
   }
+  if (key===blogCryptoKey && source===allEntries) blogPlainCache=next;
 }
 
 async function encryptJournalEntryForSave(entryObj) {
-  if (!blogCryptoKey) return entryObj;
+  if (!blogCryptoKey || !blogUnlocked) throw Error('Blog 已锁定');
+  const key=blogCryptoKey;
   const enc = await aesEncryptJSON(blogCryptoKey, {
     title: entryObj.title || '',
     content: entryObj.content || '',
     tags: entryObj.tags || []
   });
+  if (key!==blogCryptoKey) throw Error("Blog 已锁定");
   blogPlainCache.set(entryObj.id, { title: entryObj.title || '', content: entryObj.content || '', tags: entryObj.tags || [] });
   return {
     ...entryObj,
@@ -382,14 +422,17 @@ function getYearGanzhiLabel(yearNum) {
 
 async function requestOpenBlog() {
   if (blogUnlocked) {
-    enterBlogViewDirect();
+    await completeBlogUnlock();
     return;
   }
   const meta = getBlogVaultMeta();
-  const hasBio = isWebAuthnSupported() && Boolean(getStoredWebAuthnCredId());
-  if (meta && hasBio && isMobileIOS()) {
+  if (meta && isMobileIOS() && getStoredWebAuthnCredId()) {
     const ok = await unlockBlogWithBiometric();
-    if (ok) return;
+    if (!ok) {
+      closeBlogGateModal();
+      showToast('未完成设备验证，Blog 仍已锁定');
+    }
+    return;
   }
   openBlogGateModal();
 }
@@ -419,7 +462,7 @@ function openBlogGateModal() {
   document.getElementById('blogGateTitle').textContent = isSetup ? '启用 Blog' : '进入 Blog';
   document.getElementById('blogGateSub').textContent = isSetup
     ? '设置一个口令用于本地加密「日志」分类，手机端将同步开启 Face ID 扫脸解锁'
-    : (isMobileIOS() ? '使用 Face ID 扫脸或口令解锁' : '输入口令回车解锁，或使用面容 / 触控 ID');
+    : (isMobileIOS() ? '首次绑定需输入口令并完成设备验证' : '输入口令回车解锁，或使用面容 / 触控 ID');
 
   const bioBtn = document.getElementById('blogBioUnlockBtn');
   if (bioBtn) {
@@ -429,7 +472,7 @@ function openBlogGateModal() {
 
   const bindRow = document.getElementById('blogBindBioRow');
   if (bindRow) {
-    bindRow.style.display = (canBio && (isSetup || !hasBio)) ? 'flex' : 'none';
+    bindRow.style.display = (canBio && !isMobileIOS() && (isSetup || !hasBio)) ? 'flex' : 'none';
     const chk = document.getElementById('blogBindBioCheck');
     if (chk) chk.checked = true;
   }
@@ -447,6 +490,10 @@ function openBlogGateModal() {
   }
 
   document.getElementById('blogSubmitBtn').textContent = isSetup ? '开启并加密日志' : '进入 Blog';
+  if (privacyRequest) {
+    document.getElementById('blogGateTitle').textContent=isSetup?'设置私密 · 启用 Blog':'设置私密 · 解锁 Blog';
+    document.getElementById('blogGateSub').textContent+='。完成后回到原文，私密记录不显示在待办和已发布中。';
+  }
   modal.classList.add('open');
   if (!isMobileIOS() || isSetup || !hasBio) {
     setTimeout(() => passInp?.focus(), 80);
@@ -454,13 +501,17 @@ function openBlogGateModal() {
 }
 
 function closeBlogGateModal() {
+  if (privacyRequest) showToast('未设置私密，仍为普通记录');
+  privacyRequest=null;
+  for (const id of ['blogPassInput','blogPassConfirm']) document.getElementById(id).value='';
   document.getElementById('blogGateModal')?.classList.remove('open');
 }
 
 async function handleBlogGateSubmit() {
   const meta = getBlogVaultMeta();
+  if (meta && isMobileIOS() && getStoredWebAuthnCredId()) return unlockBlogWithBiometric();
   const pass = (document.getElementById('blogPassInput')?.value || '').trim();
-  const bindBio = Boolean(document.getElementById('blogBindBioCheck')?.checked);
+  const bindBio = isMobileIOS() || Boolean(document.getElementById('blogBindBioCheck')?.checked);
   if (!meta) {
     const confirmPass = (document.getElementById('blogPassConfirm')?.value || '').trim();
     if (pass.length < 4) { showToast('口令至少需要 4 位'); return; }
@@ -529,6 +580,8 @@ async function renderBlogView() {
       </div>
       <div class="blog-top-actions">
         ${canBindBio ? `<button class="pill-btn" onclick="bindBiometricFromBlog()">绑定扫脸</button>` : ''}
+        <button class="pill-btn" onclick="openRecovery('drafts',true)">草稿</button>
+        <button class="pill-btn" onclick="openRecovery('trash',true)">回收站</button>
         <button class="pill-btn" onclick="lockBlogVault(false)">锁定</button>
       </div>
     </div>
@@ -577,10 +630,10 @@ async function renderBlogView() {
       const long = isLongText(e.content);
       const card = document.createElement('article');
       card.className = 'stream-card blog-card' + (long ? ' is-long' : '');
-      if (long) card.onclick = () => openReader(e.id);
+      card.onclick = () => openReader(e.id);
       const singleThumbHtml = imgs.length === 1 ? `<img class="card-thumb" data-hash="${imgs[0].hash}" alt="" onclick="event.stopPropagation()" />` : '';
       const multiImgsHtml = imgs.length > 1 ? `<div class="card-multi-imgs" onclick="event.stopPropagation()">${imgs.map((im) => `<img data-hash="${im.hash}" alt="" />`).join('')}</div>` : '';
-      const titleHtml = e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '';
+      const titleHtml = (e.conflict_of ? '<div class="cat-micro">冲突副本</div>' : '') + (e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '');
       card.innerHTML = `
         <div class="card-top">
           <div class="card-meta-left">
@@ -589,6 +642,7 @@ async function renderBlogView() {
           </div>
           <div class="card-actions" onclick="event.stopPropagation()">
             <button onclick="openComposer({ editId: '${e.id}' })">编辑</button>
+            <button onclick="openRecovery('history',true,'${e.id}')">历史</button>
             <button onclick="deleteEntry('${e.id}')">删除</button>
           </div>
         </div>
@@ -612,7 +666,7 @@ async function renderBlogView() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
-    if (blogUnlocked) blogHiddenAt = Date.now();
+    if (blogUnlocked) { flushDraft(); blogHiddenAt = Date.now(); }
   } else if (document.visibilityState === 'visible') {
     if (blogUnlocked && blogHiddenAt && (Date.now() - blogHiddenAt) > BLOG_AUTOLOCK_MS) {
       lockBlogVault(true);
@@ -620,3 +674,174 @@ document.addEventListener('visibilitychange', () => {
     blogHiddenAt = 0;
   }
 });
+
+function canReadNote(e) {
+  return !(e.encrypted || e.category==='journal') ||
+    Boolean(blogUnlocked && blogCryptoKey && (!e.encrypted || blogPlainCache.has(e.id)));
+}
+
+const blogPhotoCache=new Map();
+async function storeAttachment(img, journal) {
+  const {blob,url,existing,...meta}=img;
+  if (!blob) return meta;
+  let stored=blob;
+  if (journal) {
+    const key=blogCryptoKey;
+    if (!key || !blogUnlocked) throw Error('Blog 已锁定');
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,await blob.arrayBuffer());
+    stored=new Blob([iv,cipher],{type:'application/octet-stream'});
+    meta.hash=await sha256Hex(await stored.arrayBuffer());
+    meta.sealed=true;
+    if (key!==blogCryptoKey) throw Error('Blog 已锁定');
+  } else mediaUrlCache.set(meta.hash,url);
+  await idbPut('media',{hash:meta.hash,blob:stored,mime:meta.mime,size:stored.size});
+  return meta;
+}
+async function blogPhotoURL(hash) {
+  const key=blogCryptoKey;
+  if (!key || !blogUnlocked) return null;
+  if (blogPhotoCache.has(hash)) return blogPhotoCache.get(hash);
+  try {
+    const rec=await idbGet('media',hash);
+    if (!rec?.blob) return null;
+    const data=await rec.blob.arrayBuffer();
+    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12));
+    if (key!==blogCryptoKey) return null;
+    const url=URL.createObjectURL(new Blob([bytes],{type:rec.mime}));
+    blogPhotoCache.set(hash,url);
+    return url;
+  } catch (_) { return null; }
+}
+
+const draftWrites=new Map();
+function clearBlogDraft(id) {
+  draftWrites.delete(id);
+  localStorage.removeItem('sxj-blog-draft:'+id);
+}
+async function restoreBlogDraft(id) {
+  try {
+    const key=blogCryptoKey;
+    await draftWrites.get(id);
+    const enc=JSON.parse(localStorage.getItem('sxj-blog-draft:'+id)||'null');
+    if (!enc || !key) return;
+    const d=await aesDecryptJSON(key,enc.iv,enc.ct);
+    const editing=id!=='new';
+    if (key!==blogCryptoKey || (editing && readerState.id!==id)) return;
+    if (!confirm('发现未提交的 Blog 草稿，继续编辑？')) return;
+    document.getElementById(editing?'readerEditTitle':'composerTitleInput').value=d.title;
+    document.getElementById(editing?'readerEditBody':'composerInput').value=d.body;
+    if (editing && readerState.base.updated_at!==d.base) readerState.base={...readerState.base,updated_at:d.base};
+    if (!editing) updateSendReadyUI();
+  } catch (_) { showToast('草稿暂时无法读取'); }
+}
+
+
+// New notes may move into the vault. They never move back implicitly.
+let privacyRequest=null;
+function showComposerPrivacy(sealed) {
+  sx('composeFiling').hidden=false;
+  sx('composePrivacy').value=sealed?'blog':'note';
+  sx('composePrivacy').disabled=sealed;
+  sx('privacyChoice').classList.toggle('sealed',sealed);
+  sx('privacyLabel').textContent=sealed?'已私密 · Blog':'设置私密';
+  sx('composeFolder').hidden=sx('composePublishedLabel').hidden=sealed;
+  sx('composeTaskLabel').hidden=sealed || composerCat==='secret';
+}
+async function choosePrivacy(menu) {
+  if (menu.value!=='blog') return;
+  const s=draftSession;
+  menu.value=s?.blog?'blog':'note';
+  if (!s?.ready || s.edit || s.blog || s.saving || s.readError || privacyRequest) {
+    showToast('请等待草稿读取完成再设置私密');
+    return;
+  }
+  privacyRequest=s;
+  try { await requestOpenBlog(); }
+  catch (_) { closeBlogGateModal(); showToast('未解锁，仍为普通记录'); }
+}
+async function completeBlogUnlock() {
+  const s=privacyRequest;
+  privacyRequest=null;
+  closeBlogGateModal();
+  if (!s) {
+    if (!draftSession) enterBlogViewDirect();
+    return;
+  }
+  if (s!==draftSession || s.saving || !blogUnlocked || !blogCryptoKey) return;
+  const key=blogCryptoKey;
+  const valid=()=>s===draftSession && key===blogCryptoKey && blogUnlocked;
+  s.saving=true;
+  clearTimeout(s.timer);
+  sx('flomoCard').inert=true;
+  try {
+    const target=draftKey('new',true);
+    await Promise.all([draftSaves.get(s.key),draftSaves.get(target)]);
+    if (!valid()) return;
+    const input=captureDraft(s);
+    const {title,body,images,cursor,expanded}=input;
+    const blank=!title && !body && !images.length;
+    const resume=!!(await idbGet('drafts',target) || localStorage.getItem('sxj-blog-draft:new'));
+    if (resume && !blank) {
+      showToast('仍为普通记录，请先到 Blog 完成已有私密草稿');
+      return;
+    }
+    const seed=localStorage.getItem('suixinji_draft_text');
+    const removeSeed=seed && s.seedHash && await digestRow(seed)===s.seedHash;
+    const sealed=[];
+    for (const photo of images) {
+      const blob=photo.blob || (await idbGet('media',photo.hash))?.blob;
+      if (!blob || !valid()) throw Error('图片未就绪');
+      // Never reuse the ordinary attachment cache for an encrypted photo.
+      sealed.push(await storeAttachment({...photo,blob},true));
+    }
+    const data={body,title,cursor,expanded,images:sealed,cat:'journal',tags:[],base:null};
+    const value=blank?null:await aesEncryptJSON(key,data);
+    if (!valid() || draftFingerprint(captureDraft(s))!==draftFingerprint(input)) throw Error('输入已变化');
+    // Removing the ordinary draft and adding its sealed replacement must succeed together.
+    await new Promise((resolve,reject)=>{
+      const tx=idb.transaction('drafts','readwrite');
+      const store=tx.objectStore('drafts');
+      const read=store.get(s.key);
+      read.onsuccess=()=>{
+        if (!valid() || read.result?.at!==s.recordAt) return tx.abort();
+        if (value) store.add({id:target,note:'new',blog:true,at:new Date().toISOString(),value});
+        if (read.result) store.delete(s.key);
+      };
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(tx.error);
+    });
+    // The transaction already committed. Never resume ordinary autosave after this point.
+    Object.assign(s,{blog:true,key:target,seedHash:null,dirty:false,original:'',last:draftFingerprint(data),lastCursor:cursor});
+    try {
+      if (removeSeed && localStorage.getItem('suixinji_draft_text')===seed) localStorage.removeItem('suixinji_draft_text');
+      localStorage.removeItem('suixinji_draft_open');
+    } catch (_) { showToast('已转为私密，请检查本机旧草稿'); }
+    if (!valid()) {
+      draftSession=null;
+      sx('composerInput').value=sx('composerTitleInput').value='';
+      draftImages=[]; renderComposerMedia(); closeComposer();
+      return;
+    }
+    selectComposerCat('journal',true);
+    sx('composeTask').checked=sx('composePublished').checked=false;
+    sx('composeFolder').value='';
+    showComposerPrivacy(true);
+    draftImages=sealed.map((im,i)=>({...im,url:images[i].url,existing:true}));
+    renderComposerMedia();
+    if (resume) {
+      await beginDraft('new',true,false);
+      updateLength();
+    } else {
+      draftStatus(s,'私密 · Blog');
+    }
+    updateBlogStatusUI();
+  } catch (_) {
+    showToast(s.blog?'私密草稿已保存，请重新进入 Blog 查看':'未转为私密，已保留原文，请检查图片和草稿后重试');
+  } finally {
+    s.saving=false;
+    sx('flomoCard').inert=false;
+    if (s===draftSession && !s.blog) scheduleDraft();
+    if (draftSession?.blog) sx('composerInput').focus({preventScroll:true});
+  }
+}

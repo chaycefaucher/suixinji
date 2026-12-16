@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="./icons/favicon.png" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
 </head>
 <body>
   <div class="app-shell">
@@ -27,20 +27,20 @@
 
       <nav class="side-nav">
         <button class="side-nav-btn active" data-view="magazine" onclick="switchView('magazine')">
-          <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v22H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
           杂志手账
         </button>
         <button class="side-nav-btn" data-view="stream" onclick="switchView('stream')">
           <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
           流式卡片
         </button>
+        <button class="side-nav-btn" data-view="library" onclick="switchView('library')">
+          <svg viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v11z"/><path d="M3 11h18"/></svg>
+          目录与搜索 <small style="margin-left:auto;color:var(--ink-3)">⌘ K</small>
+        </button>
         <button class="side-nav-btn" data-view="calendar" onclick="switchView('calendar')">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           时光日历
-        </button>
-        <button class="side-nav-btn" id="sideBlogBtn" data-view="blog" onclick="requestOpenBlog()">
-          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          Blog
         </button>
         <button class="side-nav-btn" data-view="settings" onclick="switchView('settings')">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
@@ -54,6 +54,9 @@
         <span id="sideLifeosStatus" style="font-size:10.5px;color:var(--ink-3);font-weight:400;">待导入数据</span>
       </div>
       <nav class="side-nav desktop-only" style="margin-bottom:20px;">
+        <div class="lo-save-state"><span role="status" id="lifeNotice"></span>
+          <button class="pill-btn" id="lifeRecheck" hidden onclick="recheckLife()">核对磁盘</button>
+        </div>
         <button class="side-nav-btn" data-view="lifeos-overview" onclick="switchView('lifeos-overview')">
           <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
           LifeOS 趋势总览
@@ -78,7 +81,7 @@
       <div class="side-sync-pill" onclick="syncWithServer(true)">
         <span style="display:flex;align-items:center;gap:7px;">
           <span class="sync-dot" id="sideSyncDot"></span>
-          <span id="sideSyncText">已同步</span>
+          <span id="sideSyncText">等待核对</span>
         </span>
         <span style="color:var(--ink-3);font-size:11px;">⌘N 新建</span>
       </div>
@@ -94,7 +97,7 @@
         <div class="segmented" role="tablist">
           <button id="segMagazine" class="active" onclick="switchView('magazine')">杂志</button>
           <button id="segStream" onclick="switchView('stream')">流式</button>
-          <button id="segBlog" onclick="requestOpenBlog()">Blog</button>
+          <button id="segLibrary" onclick="switchView('library')">目录</button>
         </div>
 
         <button class="icon-btn" aria-label="同步与数据" onclick="switchView('settings')">
@@ -102,6 +105,7 @@
         </button>
       </header>
 
+      <button id="sxCloudAlert" hidden onclick="switchView('settings'); requestAnimationFrame(()=>document.getElementById('safePanel').scrollIntoView({block:'center'}))">iCloud 上传异常，请检查备份或另存到硬盘 ›</button>
       <div class="backup-banner" id="backupBanner">
         <span>距离上次完整备份已超过 7 天，建议导出留存。</span>
         <button onclick="exportJSON()">立即备份</button>
@@ -111,14 +115,14 @@
         <section id="view-magazine" class="view-section active">
           <div class="mag-eyebrow-row">
             <button class="mag-eyebrow-left" id="magEyebrowBtn" onclick="cycleTodayMagStyle()" title="轻点切换今日杂志版式">
-              <span class="mag-eb-date" id="magDateTitle">12.09</span>
+              <span class="mag-eb-date" id="magDateTitle" hidden>12.09</span>
               <span id="magDateSub">周三</span>
               <span class="mag-eb-sep" id="magCalSep">·</span>
               <span class="mag-eb-ganzhi" id="magGanzhi">丁巳日</span>
               <span class="mag-eb-term" id="magTerm" style="display:none;"></span>
               <span class="mag-eb-weather" id="magWeather" style="display:none;"></span>
               <span class="sync-dot" id="magSyncDot" style="margin-left:2px;"></span>
-              <span id="magSyncLabel" style="display:none;">已同步</span>
+              <span id="magSyncLabel" style="display:none;">等待核对</span>
             </button>
             <div class="day-nav">
               <button id="magPrevBtn" onclick="shiftMagDay(-1)" aria-label="上一条有记录日期">‹</button>
@@ -127,6 +131,7 @@
             </div>
           </div>
 
+          <div class="issue-mast"><h1>随心记</h1><span>日刊</span><time id="issueDate"></time></div>
           <div id="magCollage" class="mag-hero-area"></div>
           <div id="magTimeline" class="mag-timeline"></div>
           <div id="magFooter" class="mag-footer-strip"></div>
@@ -147,6 +152,27 @@
             <button onclick="clearTagFilter()">清除</button>
           </div>
           <div id="streamContainer"></div>
+        </section>
+
+        <section id="view-library" class="view-section">
+          <div class="shelf-head"><h1>笔记目录</h1>
+            <button class="shelf-primary" onclick="clipClipboard()">＋ 收藏剪贴板</button>
+          </div>
+          <div class="search-box shelf-search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m17 17 5 5"/></svg>
+            <input id="shelfQuery" aria-label="搜索笔记" type="search" oninput="queueShelf()" placeholder="关键词、#标签、来源或日期" />
+          </div>
+          <div class="shelf-pills" id="shelfModes"></div>
+          <div class="shelf-selects">
+            <select id="shelfFolder" aria-label="目录" onchange="resetShelf()"></select>
+            <select id="shelfType" aria-label="分类" onchange="resetShelf()"></select>
+            <select id="shelfTag" aria-label="标签" onchange="resetShelf()"></select>
+          </div>
+          <div class="shelf-pills" id="shelfTopics"></div>
+          <div class="shelf-count"><span id="shelfStats" role="status"></span><button onclick="clearShelf()">重置筛选</button></div>
+          <div id="shelfList"></div>
+          <button id="shelfMore" class="pill-btn" onclick="shelfLimit+=40;renderShelf()">再看 40 篇</button>
+          <p class="shelf-help">多个词用空格分开，#标签 精确匹配。</p>
         </section>
 
         <section id="view-calendar" class="view-section">
@@ -200,20 +226,27 @@
           </div>
 
           <div class="settings-card">
+            <button id="sideBlogBtn" class="settings-row" onclick="requestOpenBlog()">私密日志 <span class="row-right">Blog ›</span></button>
+            <label class="settings-row">
+              <span>杂志封面可选用近 90 天的风景照</span>
+              <span class="ios-switch"><input type="checkbox" id="pastImagesToggle" onchange="togglePastImages(this.checked)" /><span class="ios-slider"></span></span>
+            </label>
+          </div>
+          <div class="settings-card">
             <div class="sync-hero">
               <div>
                 <div class="sync-hero-title">
                   <span class="sync-dot" id="setSyncDot"></span>
-                  <span id="setSyncTitle">已与本机服务同步</span>
+                  <span id="setSyncTitle" role="status">等待核对</span>
                 </div>
-                <div class="sync-hero-sub" id="setSyncSub">增量合并防覆盖 · 离线可写</div>
+                <div class="sync-hero-sub" id="setSyncSub">v25 · 可离线编辑</div>
               </div>
               <button class="pill-btn" onclick="syncWithServer(true)">同步</button>
             </div>
             <div class="gh-config-box">
-              <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">GitHub 私有仓库同步（手机 5G / Mac 随时双向同步 · 0 元）</div>
+              <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">GitHub 私有仓库同步（v25 · 前台自动核对）</div>
               <div class="gh-field-row">
-                <input id="ghRepoInput" type="text" placeholder="私有仓库，如 chaycefaucher/suixinji-data" />
+                <input id="ghRepoInput" type="text" placeholder="私有仓库，如 用户名/私有数据仓库" />
                 <input id="ghBranchInput" type="text" placeholder="分支 main" style="max-width:105px;" />
               </div>
               <div class="gh-field-row" style="margin-top:8px;">
@@ -237,7 +270,8 @@
                 <span>● 纯文本 <strong id="storageTextSize">0 KB</strong></span>
                 <span>● 压缩图片 <strong id="storageMediaSize">0 KB</strong>（<span id="storageMediaCount">0</span> 张）</span>
               </div>
-              <div class="storage-note">图片入库前自动压缩为 WebP/JPEG 省空间 · 严禁视频入库</div>
+              <div class="storage-note" id="storageEstimate"></div>
+            <div class="storage-note">图片入库前自动压缩为 WebP/JPEG 省空间 · 严禁视频入库</div>
             </div>
           </div>
 
@@ -254,6 +288,33 @@
             </div>
           </div>
 
+          <div class="settings-group-label">找回内容</div>
+          <div class="settings-card">
+            <button class="settings-row" onclick="openRecovery('drafts')">本机草稿 <span class="row-right">继续写 ›</span></button>
+            <button class="settings-row" onclick="openRecovery('trash')">回收站 <span class="row-right">搜索与恢复 ›</span></button>
+          </div>
+          <div id="safePanel" hidden>
+            <div class="settings-group-label">Mac 数据保护</div>
+            <div class="settings-card sx-protect">
+              <strong id="archiveSummary">正在核对本机备份…</strong>
+              <div id="cloudHealth" role="status"></div>
+              <div class="sx-actions">
+                <button class="shelf-primary" onclick="runArchive('save')">创建 iCloud 本机备份</button>
+                <button class="pill-btn" onclick="runArchive('copy')">另存到硬盘或网盘</button>
+              </div>
+              <div class="sx-actions">
+                <select id="archiveList" aria-label="恢复演练版本"></select>
+                <button class="pill-btn" id="drillBtn" onclick="runArchive('drill')">演练恢复</button>
+                <button class="pill-btn" onclick="loadArchiveStatus()">刷新</button>
+              </div>
+              <p id="archiveResult" role="status"></p>
+              <details><summary>包含哪些内容？出问题怎么办？</summary>
+                <p>Mac 服务在启动和数据变动后更新 latest，每天首次备份变化的资料时建立版本。手动备份可追加版本，内容相同会复用。历史版本共用 media 文件夹，请一起保管。</p>
+                <p>范围包括 Mac 磁盘笔记、回收站、图片、工作台及工作台历史。草稿、单篇编辑历史和未传回 Mac 的内容不在包内。普通笔记为明文，Blog 仍需原密码。</p>
+                <p>发现丢失时先停止各设备编辑与同步，保留当前库，选择旧版本演练。演练只写临时目录，不替换现有笔记。外置盘另存会生成独立 ZIP，请选受保护的位置。</p>
+              </details>
+            </div>
+          </div>
           <div class="settings-group-label">定期备份</div>
           <div class="settings-card">
             <div class="settings-row" style="cursor:default;">
@@ -264,7 +325,7 @@
               </label>
             </div>
             <button class="settings-row" onclick="exportJSON()">
-              <div class="row-left">一键导出完整备份包（JSON）</div>
+              <div class="row-left">笔记备份（含历史，不含草稿）</div>
               <div class="row-right">可转存 Google Drive / iCloud / 邮箱 ›</div>
             </button>
           </div>
@@ -280,8 +341,8 @@
             </button>
             <button class="settings-row" onclick="document.getElementById('onenoteInput').click()">
               <div class="row-left">
-                <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-                导入 OneNote / Markdown 笔记
+                <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v22H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                批量导入文本、Markdown 或 OneNote 导出的 HTML
               </div>
               <div class="row-right">›</div>
             </button>
@@ -322,6 +383,7 @@
             <div class="lo-btn-row">
               <button class="pill-btn" onclick="document.getElementById('lifeosImportInput').click()">导入数据包</button>
               <button class="pill-btn" onclick="exportLifeOSJSON()">导出备份</button>
+              <button class="pill-btn" hidden id="lifeHistoryButton" onclick="openLifeHistory()">历史版本</button>
               <button class="pill-btn" style="color:var(--ink-3);" onclick="clearLifeOSData()">清空</button>
             </div>
           </div>
@@ -365,12 +427,20 @@
   <!-- Floating Liquid Glass Composer Dock -->
   <div class="floating-dock-wrap" id="floatingDock">
     <div class="floating-dock">
-      <button class="dock-plus" aria-label="添加图片" onclick="openComposer({ pickImage: true })">
+      <button class="dock-plus dock-photo" aria-label="添加图片" onclick="openComposer({ pickImage: true })">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="dock-trigger" onclick="openComposer()">此刻在想什么…</button>
-      <button class="dock-mic" aria-label="语音记录" onclick="openComposer({ startVoice: true })">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      <button class="dock-trigger" aria-label="新建记录" onclick="openComposer()">
+        <span>此刻在想什么…</span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="verm" x1=".18" y1="0" x2=".68" y2="1"><stop stop-color="#d56742"/><stop offset="1" stop-color="#a23322"/></linearGradient></defs><g transform="rotate(-5 48 48)">
+<path fill="#8d3822" d="M14 28Q14 19 25 18L74 17Q82 18 82 26L81 76Q81 82 72 83L23 84Q13 84 14 73Z"/>
+<path fill="url(#verm)" d="M13 24Q14 15 24 15L71 14Q82 14 82 24L81 70Q82 81 72 81L23 82Q14 82 14 73Z"/>
+<path d="M20 40L19 25Q19 20 27 20L69 19Q77 19 77 25V66M76 70Q76 76 69 76L26 77Q19 77 19 70V45" fill="none" stroke="#f8c6a2" stroke-width="1.35"/>
+<path fill="#fff6e6" d="M28 47Q28 44 34 45L45 45L45 31Q46 26 50 29L51 45L65 45Q70 46 67 50L51 51L50 66Q48 70 45 67L45 51L30 51Z"/>
+<circle cx="67" cy="66" r="2.8" fill="#ffbf7d"/></g></svg>
+      </button>
+      <button class="dock-plus" id="quickClip" hidden aria-label="收藏剪贴板" title="收藏剪贴板" onclick="clipClipboard()">
+        <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17l-7-4-7 4zM9 10h6m-3-3v6"/></svg>
       </button>
     </div>
   </div>
@@ -378,15 +448,55 @@
   <!-- Flomo-Style Centered Floating Composer -->
   <div class="sheet-backdrop" id="composerBackdrop" onclick="if(event.target===this) closeComposer()">
     <div class="flomo-card" id="flomoCard">
-      <div class="flomo-handle"></div>
-      <div class="flomo-edit-hint" id="composerEditHint" style="display:none;">正在编辑历史记录</div>
+      <div class="compose-head">
+        <button type="button" class="reader-back" onclick="closeComposer()">暂存返回</button>
+        <div class="capture-state">
+          <svg class="idea-spark" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
+            <path d="M15 7q3-7 6 0l2 5 6 2q7 3 0 7l-6 3-2 5q-3 7-6 0l-2-5-6-3q-7-4 0-7l6-2Z"/>
+            <path d="M14 16v1.5m8-1.5v1.5m-6 2q2 2 4 0" fill="none" stroke="#643317" stroke-width="1.7" stroke-linecap="round"/>
+            <path class="spark-left" d="M6 2l1.3 3.7L11 7 7.3 8.3 6 12 4.7 8.3 1 7l3.7-1.3Z"/>
+            <circle class="spark-right" cx="30" cy="7" r="2.4"/>
+          </svg>
+          <span class="flomo-edit-hint" id="composerEditHint" role="status" style="display:none;"></span>
+          <span class="capture-title">收集灵感</span>
+        </div>
+        <span id="composerCount"></span>
+        <button id="composeDetailsBtn" type="button" aria-expanded="false" aria-controls="composerTitleInput composeFiling" onclick="toggleEditorDetails(false)">整理</button>
+        <button type="button" id="expandComposer" aria-expanded="false" onmousedown="event.preventDefault()" onclick="setLongMode(!longMode())">写长文</button>
+      </div>
 
-      <input id="composerTitleInput" class="flomo-title-input" type="text" placeholder="标题（选填，留空将智能提炼）" />
-      <textarea id="composerInput" class="flomo-textarea" placeholder="现在的想法是…（支持 # 标题、**加粗**、> 引用、- 列表）" oninput="onComposerInput()"></textarea>
+      <input id="composerTitleInput" class="flomo-title-input" type="text" placeholder="标题（选填，留空将智能提炼）" data-phone="标题（选填）" />
+      <div class="sx-compose" id="composeFiling">
+        <input id="composeFolder" maxlength="100" list="folderChoices" placeholder="目录（选填，如 写作/商业）" data-phone="目录（选填）" oninput="scheduleDraft()" />
+        <label id="composeTaskLabel"><input type="checkbox" id="composeTask" onchange="scheduleDraft()" /> 待办</label>
+        <label id="composePublishedLabel"><input type="checkbox" id="composePublished" onchange="scheduleDraft()" /> 已发布</label>
+        <label class="privacy-choice" id="privacyChoice">
+          <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none"><rect x="4" y="8" width="12" height="10" rx="2.5"/><path d="M6.5 8V6a3.5 3.5 0 0 1 7 0v2M10 12v2" stroke-linecap="round"/></svg>
+          <span id="privacyLabel">设置私密</span>
+          <select id="composePrivacy" aria-label="设置私密" onchange="choosePrivacy(this)">
+            <option value="note">普通记录</option>
+            <option value="blog">私密 · 加密保存到 Blog</option>
+          </select>
+        </label>
+      </div>
+      <div id="composeFormats" class="long-formats" onmousedown="event.preventDefault()">
+        <button onclick="applyReaderFormat('h1',true)">H1</button>
+        <button onclick="applyReaderFormat('h2',true)">H2</button>
+        <button onclick="applyReaderFormat('bold',true)"><b>加粗</b></button>
+        <button onclick="applyReaderFormat('quote',true)">引用</button>
+        <button onclick="applyReaderFormat('ul',true)">列表</button>
+        <button onclick="applyReaderFormat('ol',true)">编号</button>
+        <button onclick="applyReaderFormat('hr',true)">分隔线</button>
+      </div>
+      <textarea id="composerInput" class="flomo-textarea" placeholder="现在的想法是…（支持 # 标题、**加粗**、> 引用、- 列表）" data-phone="这一刻，想记住什么？" oninput="onComposerInput()"></textarea>
 
       <div class="flomo-media-strip" id="composerMediaRow"></div>
 
       <div class="quick-tag-bar" id="quickTagBar">
+        <button class="quick-tag-pill" onclick="insertQuickTag('八字')">#八字</button>
+        <button class="quick-tag-pill" onclick="insertQuickTag('心理学')">#心理学</button>
+        <button class="quick-tag-pill" onclick="insertQuickTag('元认知')">#元认知</button>
+        <button class="quick-tag-pill" onclick="insertQuickTag('AI回答')">#AI回答</button>
         <button class="quick-tag-pill" onclick="insertQuickTag('选题')">#选题</button>
         <button class="quick-tag-pill" onclick="insertQuickTag('AI与工具')">#AI与工具</button>
         <button class="quick-tag-pill" onclick="insertQuickTag('商业')">#商业</button>
@@ -399,6 +509,7 @@
 
       <div class="flomo-toolbar">
         <div class="flomo-tools-left">
+          <button class="tool-icon-btn" id="composeFormatsBtn" aria-label="排版" aria-expanded="false" aria-controls="composeFormats" onmousedown="event.preventDefault()" onclick="toggleComposerFormats()">Aa</button>
           <button class="tool-icon-btn" id="quickTagBtn" onclick="toggleQuickTagBar()" title="插入标签">#</button>
           <button class="tool-icon-btn" onclick="document.getElementById('imageFileInput').click()" title="插入图片">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5L5 20"/></svg>
@@ -411,25 +522,65 @@
         </div>
 
         <div class="flomo-tools-right">
-          <button class="flomo-voice-btn" id="voiceToggleBtn" onclick="toggleVoiceInput()" title="语音输入">
-            <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-          </button>
-          <button class="flomo-send-btn" id="saveEntryBtn" onclick="saveComposerEntry()" aria-label="发送">
-            <svg viewBox="0 0 24 24"><path d="M21.426 11.095 4.426 3.595a1 1 0 0 0-1.362 1.196l2.18 6.539a1 1 0 0 0 .746.663l7.31 1.462a.25.25 0 0 1 0 .49l-7.31 1.462a1 1 0 0 0-.746.663l-2.18 6.539a1 1 0 0 0 1.362 1.196l17-7.5a1 1 0 0 0 0-1.83Z"/></svg>
+          <button class="flomo-send-btn" id="saveEntryBtn" onclick="saveComposerEntry()" aria-label="发送并保存">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2 2 9.7q-1 .5.1 1.1l6.5 2.6L18 5.9 10.6 15l2.6 6.9q.6 1.2 1.2 0L22 3q.5-1.5-1-1Z"/></svg>
           </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Full-Screen Editorial Long-Text Reader -->
+  <!-- Full-Screen Editorial Long-Text Reader & Borderless Inline Editor -->
   <div class="reader-overlay" id="readerOverlay">
     <div class="reader-topbar">
-      <button class="reader-back" onclick="closeReader()">‹ 返回</button>
+      <button class="reader-back" id="readerBackBtn" onclick="handleReaderBackClick()">‹ 返回</button>
       <div class="reader-top-meta" id="readerTopMeta">长文阅读</div>
       <div class="reader-top-actions">
-        <button class="reader-edit-btn" id="readerRetitleBtn" title="智能提炼或重置标题">✦ 提炼标题</button>
+        <button class="reader-edit-btn" id="listenBtn" onclick="listenNote()">朗读</button>
+        <button class="reader-edit-btn" id="stopListen" onclick="stopReading()" hidden>停止</button>
+        <button class="reader-edit-btn" id="readerHistoryBtn" onclick="openRecovery('history',readerState.cat==='journal')">历史</button>
+        <div class="reader-export-wrap" id="readerExportWrap">
+          <button class="reader-edit-btn" id="readerExportBtn" onclick="toggleReaderExportMenu(event)" title="导出为文件">导出 ▾</button>
+          <div class="reader-export-menu" id="readerExportMenu">
+            <button onclick="exportSingleNote(readerState.id, 'md')"><span>Markdown</span><small>.md</small></button>
+            <button onclick="exportSingleNote(readerState.id, 'docx')"><span>Word 文档</span><small>.docx</small></button>
+            <button onclick="exportSingleNote(readerState.id, 'pdf')"><span>PDF 文档</span><small>.pdf</small></button>
+          </div>
+        </div>
+        <button class="reader-edit-btn" id="readerRetitleBtn" title="智能提炼或重置标题">✦ 标题</button>
         <button class="reader-edit-btn" id="readerEditBtn">编辑</button>
+        <button class="reader-edit-btn" id="readerDetailsBtn" aria-expanded="false" aria-controls="readerEditDetails readerTagSection" onclick="toggleEditorDetails(true)">标签</button>
+        <button class="reader-save-btn" id="readerSaveBtn" style="display:none;" onclick="saveReaderEdit()">完成</button>
+      </div>
+    </div>
+    <div class="reader-format-bar" id="readerFormatBar" style="display:none;">
+      <div class="reader-format-inner">
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('h1')" title="一级标题">H1</button>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('h2')" title="二级标题">H2</button>
+        <span class="fmt-sep"></span>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('bold')" title="加粗 (⌘B)"><strong>B</strong></button>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('italic')" title="斜体 (⌘I)"><em>I</em></button>
+        <button type="button" class="fmt-btn fmt-color-trigger" id="readerColorBtn" onmousedown="event.preventDefault()" onclick="toggleReaderColorDrawer()" title="文字颜色与高亮"><span class="fmt-color-dot"></span>颜色</button>
+        <span class="fmt-sep"></span>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('quote')" title="引用">引用</button>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('ul')" title="无序列表">列表</button>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('ol')" title="有序列表">编号</button>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="applyReaderFormat('hr')" title="分割线">分割线</button>
+        <span class="fmt-sep"></span>
+        <button type="button" class="fmt-btn" onmousedown="event.preventDefault()" onclick="document.getElementById('readerImageFileInput').click()" title="插入图片">配图</button>
+      </div>
+      <div class="reader-color-drawer" id="readerColorDrawer" style="display:none;">
+        <div class="reader-color-inner">
+          <button type="button" class="color-swatch" style="--sw:#C85A28" onmousedown="event.preventDefault()" onclick="applyReaderColor('orange')" title="陶土橙"></button>
+          <button type="button" class="color-swatch" style="--sw:#B83B3B" onmousedown="event.preventDefault()" onclick="applyReaderColor('red')" title="朱砂红"></button>
+          <button type="button" class="color-swatch" style="--sw:#2E5E8E" onmousedown="event.preventDefault()" onclick="applyReaderColor('blue')" title="墨蓝"></button>
+          <button type="button" class="color-swatch" style="--sw:#3D7A56" onmousedown="event.preventDefault()" onclick="applyReaderColor('green')" title="苔藓绿"></button>
+          <button type="button" class="color-swatch" style="--sw:#7A4E8C" onmousedown="event.preventDefault()" onclick="applyReaderColor('purple')" title="绛紫"></button>
+          <button type="button" class="color-swatch" style="--sw:#7A746C" onmousedown="event.preventDefault()" onclick="applyReaderColor('gray')" title="浅灰注解"></button>
+          <span class="fmt-sep"></span>
+          <button type="button" class="color-pill-btn hl" onmousedown="event.preventDefault()" onclick="applyReaderColor('hl')" title="荧光高亮">高亮</button>
+          <button type="button" class="color-pill-btn" onmousedown="event.preventDefault()" onclick="applyReaderColor('clear')" title="清除颜色">清除</button>
+        </div>
       </div>
     </div>
     <div class="reader-scroll" id="readerScroll"></div>
@@ -437,9 +588,49 @@
 
   <!-- Hidden File Inputs -->
   <input type="file" id="imageFileInput" accept="image/*" multiple hidden onchange="handleImageFiles(this.files); this.value='';" />
+  <input type="file" id="readerImageFileInput" accept="image/*" multiple hidden onchange="handleReaderImageFiles(this.files); this.value='';" />
   <input type="file" id="flomoInput" accept=".html,.htm" hidden onchange="importFlomoHTML(this.files[0]); this.value='';" />
   <input type="file" id="onenoteInput" accept=".html,.htm,.md,.txt" multiple hidden onchange="importOneNoteFiles(this.files); this.value='';" />
   <input type="file" id="jsonRestoreInput" accept=".json" hidden onchange="importJSONBackup(this.files[0]); this.value='';" />
+  <datalist id="folderChoices"></datalist>
+  <dialog class="sx-dialog" id="clipDialog">
+    <form onsubmit="event.preventDefault();submitClip()">
+      <div class="shelf-head"><h2>快速收藏</h2><button type="button" class="pill-btn" onclick="this.closest('dialog').close()">关闭</button></div>
+      <p class="shelf-help">粘贴选文、AI 回答或链接。仅粘贴网址会保存书签。普通收藏会按现有配置同步。</p>
+      <textarea id="clipText" placeholder="在这里粘贴正文…" aria-label="收藏内容"></textarea>
+      <input id="clipSource" type="url" placeholder="原文链接（选填）" aria-label="原文链接" />
+      <div class="sx-actions"><button type="submit" class="shelf-primary">保存收藏</button><span id="clipError" role="status"></span></div>
+    </form>
+  </dialog>
+  <dialog class="sx-dialog" id="importDialog">
+    <form method="dialog">
+      <div class="shelf-head"><h2>导入普通笔记</h2><button class="pill-btn" value="cancel">取消</button></div>
+      <p id="batchSummary" role="status"></p>
+      <p class="shelf-help">保留原件。只导入正文，日期取文件修改时间。普通笔记会参与已配置的同步，私密日志请勿在此导入。</p>
+      <label>存放目录<input id="batchFolder" list="folderChoices" maxlength="100" /></label>
+      <button class="shelf-primary" value="import">备份并导入</button>
+    </form>
+  </dialog>
+  <dialog class="sx-dialog" id="fileDialog">
+    <form onsubmit="event.preventDefault();saveFiling()">
+      <div class="shelf-head"><h2>整理笔记</h2><button type="button" class="pill-btn" onclick="this.closest('dialog').close()">取消</button></div>
+      <label>目录<input id="filingPath" list="folderChoices" maxlength="100" placeholder="如 文章/商业，留空移出目录" /></label>
+      <label><input type="checkbox" id="filingPublished" /> 已发表</label>
+      <label><input type="checkbox" id="filingClip" /> 收藏</label>
+      <div class="sx-actions"><button type="submit" class="shelf-primary">保存整理</button><span id="filingError"></span></div>
+    </form>
+  </dialog>
+  <dialog id="lifeHistory" aria-labelledby="lifeHistoryTitle">
+    <header><h2 id="lifeHistoryTitle">工作台历史版本</h2>
+      <button class="pill-btn" onclick="this.closest('dialog').close()">关闭</button></header>
+    <select aria-label="按原文件修改时间选择历史版本"></select>
+    <p role="status"></p>
+    <pre></pre>
+    <div class="lo-btn-row">
+      <button class="pill-btn" id="lifeHistoryExport">导出此版本</button>
+      <button class="lo-primary-btn" id="lifeRestore">恢复此版本</button>
+    </div>
+  </dialog>
   <input type="file" id="lifeosImportInput" accept=".json,.xlsx,.xls" hidden onchange="importLifeOSJSON(this.files[0]); this.value='';" />
 
   <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
@@ -469,11 +660,35 @@
     </div>
   </div>
 
+  <dialog class="sx-dialog" id="magActions" aria-label="笔记操作" onclick="if(event.target===this)this.close()">
+    <form method="dialog">
+      <button value="edit">编辑全文</button>
+      <button value="history">查看历史版本</button>
+      <button value="trash">移至回收站</button>
+      <button value="">取消</button>
+    </form>
+  </dialog>
   <div class="toast" id="toast"></div>
 
-  <script src="./github-sync.js"></script>
-  <script src="./blog-vault.js"></script>
-  <script src="./app.js"></script>
-  <script src="./lifeos.js"></script>
+  <dialog id="recoveryDialog" aria-labelledby="recoveryTitle" oncancel="event.preventDefault();closeRecovery()">
+    <header><h2 id="recoveryTitle"></h2><button class="pill-btn" onclick="closeRecovery()">关闭</button></header>
+    <small id="recoveryHint"></small>
+    <input type="search" id="recoveryQuery" placeholder="搜索标题、正文或标签" aria-label="搜索恢复内容">
+    <section id="recoveryList"></section>
+  </dialog>
+  <script src="./writing.js?v=25"></script>
+  <script src="./recovery.js?v=25"></script>
+  <script src="./github-sync.js?v=25"></script>
+  <script src="./blog-vault.js?v=25"></script>
+  <script src="./doc-export.js?v=25"></script>
+  <script src="./library.js?v=25"></script>
+  <script src="./app.js?v=25"></script>
+  <script data-src="./lifeos.js?v=25">
+    if (!/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)) {
+      const workbench=document.createElement('script');
+      workbench.src=document.currentScript.dataset.src;
+      document.head.appendChild(workbench);
+    }
+  </script>
 </body>
 </html>

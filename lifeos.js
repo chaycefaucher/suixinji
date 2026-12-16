@@ -39,20 +39,161 @@ function isLocalMacApp() {
   return location.hostname === '127.0.0.1' || location.hostname === 'localhost';
 }
 
-function lifeosPut(key, value) {
-  if (key === 'dataset' && isLocalMacApp()) {
-    fetch('/api/lifeos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: value })
-    }).catch(() => {});
+const LIFE_PROTOCOL = 21;
+let lifeRevision = null;
+let lifeSaving = false;
+let lifeUnconfirmed = null;
+let lifeNotice = '正在核对工作台…';
+let lifeCacheWarning = '';
+const todoDraftKey = 'sxj:lifeos:todo';
+let todoDraft = {};
+try { todoDraft = JSON.parse(sessionStorage.getItem(todoDraftKey)) || {}; } catch (_) {}
+
+function rememberTodo(draft) {
+  todoDraft = draft;
+  try {
+    if (draft.task) sessionStorage.setItem(todoDraftKey, JSON.stringify(draft));
+    else sessionStorage.removeItem(todoDraftKey);
+  } catch (_) {
+    if (draft.task) showToast('无法暂存待办，刷新前请复制输入');
   }
+}
+
+function captureTodo() {
+  const input = document.getElementById('loNewTodoInput');
+  if (input) rememberTodo({task:input.value, priority:document.getElementById('loNewTodoPrio').value});
+}
+
+function lifeStatus(message) {
+  lifeNotice = message;
+  updateLifeOSBadge();
+  const historyBtn = document.getElementById('lifeHistoryButton');
+  if (historyBtn) historyBtn.hidden = !isLocalMacApp() || !lifeRevision;
+  const retry = document.getElementById('lifeRecheck');
+  if (retry) retry.hidden = !isLocalMacApp() || (!!lifeRevision && !lifeUnconfirmed);
+  const el = document.getElementById('lifeNotice');
+  if (el) el.textContent = [message, lifeCacheWarning].filter(Boolean).join(' · ');
+}
+
+async function lifeRequest(path, options = {}) {
+  const res = await fetch('/api/lifeos' + path, {
+    cache:'no-store', signal:AbortSignal.timeout(12000), ...options
+  });
+  if (!res.ok) throw Object.assign(Error(), {status:res.status});
+  const json = await res.json();
+  if (!json?.ok) throw Error();
+  return json;
+}
+
+async function readLife() {
+  const json = await lifeRequest('');
+  if (json.protocol !== LIFE_PROTOCOL || !json.revision || !('data' in json)) {
+    // Allow viewing the old service without replacing an unsynced IndexedDB copy.
+    if (!lifeosData && json.data && typeof json.data === 'object') lifeosData = json.data;
+    throw Object.assign(Error(), {upgrade:true});
+  }
+  return json;
+}
+
+async function acceptLife(data, rev, message, preserve = false) {
+  const previous = lifeosData;
+  lifeosData = data;
+  lifeRevision = rev;
+  lifeUnconfirmed = null;
+  if (todoDraft.id && data?.todos?.some(t => t.id === todoDraft.id)) rememberTodo({});
+  lifeCacheWarning = '';
+  try {
+    if (preserve && previous && canonical(previous) !== canonical(data))
+      await cacheLife('previous-dataset', previous);
+    await cacheLife('dataset', data);
+  } catch (_) {
+    lifeCacheWarning = '磁盘已确认，浏览器缓存更新失败';
+  }
+  lifeStatus(message);
+}
+
+// Never post again until a lost acknowledgement has been checked against disk.
+async function reconcileLife() {
+  const pending = lifeUnconfirmed;
+  let latest;
+  try { latest = await readLife(); }
+  catch (err) {
+    lifeRevision = null;
+    lifeStatus(err.upgrade ? '只读 · 请保留输入，退出并重开随心记以升级服务'
+      : pending ? '结果待核对 · 请保留输入，联网后核对磁盘' : '只读 · 本地服务不可达，当前可能是缓存');
+    return false;
+  }
+  if (pending && canonical(latest.data) === canonical(pending.data)) {
+    await acceptLife(latest.data, latest.revision, '已回读确认，磁盘内容一致');
+    return true;
+  }
+  const msg = !pending ? '' : latest.revision === pending.base_revision
+    ? '本次修改未写入，可重试' : '磁盘内容已变化，请核对后再操作';
+  await acceptLife(latest.data, latest.revision, msg, true);
+  return false;
+}
+
+async function recheckLife() {
+  if (lifeSaving) return;
+  lifeSaving = true;
+  try {
+    await reconcileLife();
+    if (lifeRevision && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
+  } finally { lifeSaving = false; }
+}
+
+async function saveLife(next, action = 'edit') {
+  if (lifeSaving) { showToast('正在核对，请稍后再试'); return false; }
+  if (isLocalMacApp() && (!lifeRevision || lifeUnconfirmed)) {
+    showToast(lifeNotice || '请先核对磁盘');
+    return false;
+  }
+  lifeSaving = true;
+  try {
+    if (!isLocalMacApp()) {
+      try { await cacheLife('dataset', next); }
+      catch (_) { lifeStatus('本机缓存保存失败，请保留输入'); return false; }
+      lifeosData = next;
+      lifeStatus('');
+      return true;
+    }
+    const payload = {protocol:LIFE_PROTOCOL, data:next, action, base_revision:lifeRevision};
+    let result;
+    try {
+      result = await lifeRequest('', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+      });
+      if (result.protocol !== LIFE_PROTOCOL || !result.revision) throw Error();
+    } catch (err) {
+      if (err.status === 409) {
+        lifeRevision = null;
+        lifeStatus('未写入 · 版本冲突，请保留输入并核对磁盘');
+        showToast(lifeNotice);
+        return false;
+      }
+      if (err.status === 400 || err.status === 403) {
+        lifeStatus('未写入 · 请检查数据完整性和历史备份');
+        showToast(lifeNotice);
+        return false;
+      }
+      lifeUnconfirmed = payload;
+      lifeStatus('结果待核对 · 正在回读磁盘…');
+      const matched = await reconcileLife();
+      if (!matched && lifeRevision && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
+      return matched;
+    }
+    await acceptLife(next, result.revision, '');
+    return true;
+  } finally { lifeSaving = false; }
+}
+
+function cacheLife(key, value) {
   return new Promise((resolve, reject) => {
-    if (!lifeosIdb) return resolve();
+    if (!lifeosIdb) return reject(Error('工作台尚未就绪'));
     const tx = lifeosIdb.transaction('store', 'readwrite');
     tx.objectStore('store').put({ key, value, updated_at: new Date().toISOString() });
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.onabort = tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -60,31 +201,21 @@ async function initLifeOS() {
   if (!isDesktopWorkbench()) return;
   try {
     lifeosIdb = await openLifeOSDB();
-    if (isLocalMacApp()) {
-      try {
-        const res = await fetch('/api/lifeos');
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.data) {
-            lifeosData = json.data;
-            const tx = lifeosIdb.transaction('store', 'readwrite');
-            tx.objectStore('store').put({ key: 'dataset', value: lifeosData, updated_at: new Date().toISOString() });
-          }
-        }
-      } catch (_) {}
-    }
-    if (!lifeosData) lifeosData = await lifeosGet('dataset');
-    updateLifeOSBadge();
-    if (currentView && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
-  } catch (err) {
-    console.warn('LifeOS init skipped:', err);
-  }
+    lifeosData = await lifeosGet('dataset');
+  } catch (_) { lifeStatus('工作台缓存不可用'); }
+  if (isLocalMacApp()) {
+    await recheckLife();
+  } else if (lifeosIdb) lifeStatus('');
+  if (!lifeRevision && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
 }
 
 function updateLifeOSBadge() {
   const el = document.getElementById('sideLifeosStatus');
   if (!el) return;
-  if (lifeosData) {
+  el.title = '工作台 V' + LIFE_PROTOCOL + (lifeRevision ? ' · 本地服务已核对' : '');
+  if (isLocalMacApp() && !lifeRevision) {
+    el.textContent = lifeUnconfirmed ? '待核对' : '只读';
+  } else if (lifeosData) {
     const total = (lifeosData.logs?.length || 0) + (lifeosData.ideas?.length || 0) + (lifeosData.reviews?.length || 0);
     el.textContent = `已载入 ${total}+ 条`;
   } else {
@@ -183,9 +314,9 @@ async function importLifeOSJSON(file) {
       showToast('不是有效的 LifeOS 数据文件');
       return;
     }
-    if (!lifeosIdb) lifeosIdb = await openLifeOSDB();
-    lifeosData = parsed;
-    await lifeosPut('dataset', lifeosData);
+    if (!lifeosIdb && !isLocalMacApp()) lifeosIdb = await openLifeOSDB();
+    if (lifeosData && !confirm('导入将替换当前工作台全部数据，继续吗？')) return;
+    if (!await saveLife(parsed, 'import')) return;
     updateLifeOSBadge();
     showToast('已导入 Mac 本地 LifeOS 工作台（不影响手机端）');
     if (currentView && currentView.startsWith('lifeos-')) renderLifeOSView(currentView);
@@ -198,20 +329,18 @@ async function importLifeOSJSON(file) {
 function exportLifeOSJSON() {
   if (!lifeosData) { showToast('当前还没有导入 LifeOS 数据'); return; }
   const payload = { ...lifeosData, exported_at: new Date().toISOString() };
-  downloadBlob(
+  return saveExportBlobSmart(
     new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
     `Domire-LifeOS-备份-${toLocalDateStr(new Date())}.json`
   );
-  showToast('已导出 Mac 端 LifeOS 备份');
 }
 
 async function clearLifeOSData() {
-  if (!confirm('确定清空当前 Mac 浏览器的 LifeOS 工作台数据？（不会影响手机和随手记）')) return;
-  lifeosData = null;
-  await lifeosPut('dataset', null);
+  if (!confirm('确定清空当前 LifeOS 工作台全部数据（含本地服务中的数据）？（不会影响手机和随手记）')) return;
+  if (!await saveLife(null, 'clear')) return;
   updateLifeOSBadge();
   renderLifeOSView(currentView);
-  showToast('已清空 Mac 工作台本地缓存');
+  showToast('已清空工作台数据');
 }
 
 function renderLifeOSEmpty(containerId) {
@@ -464,22 +593,30 @@ function setLifeOSTodoFilter(f) { lifeosTodoFilter = f; renderLifeOSReview(); }
 
 async function toggleLifeOSTodo(id) {
   if (!lifeosData || !lifeosData.todos) return;
-  const t = lifeosData.todos.find((x) => x.id === id);
+  const next = structuredClone(lifeosData);
+  const t = next.todos.find((x) => x.id === id);
   if (!t) return;
   t.done = !t.done;
   t.status = t.done ? '✅ 已完成' : '⏳ 待办';
-  await lifeosPut('dataset', lifeosData);
+  if (!await saveLife(next)) return;
   renderLifeOSReview();
 }
 
 async function addQuickLifeOSTodo() {
+  if (lifeSaving || lifeUnconfirmed || (isLocalMacApp() && !lifeRevision)) {
+    showToast(lifeSaving ? '正在核对，请稍后再试' : lifeNotice);
+    return;
+  }
   const inp = document.getElementById('loNewTodoInput');
   const prio = document.getElementById('loNewTodoPrio')?.value || 'P1';
   const task = (inp?.value || '').trim();
   if (!task || !lifeosData) return;
-  lifeosData.todos = lifeosData.todos || [];
-  lifeosData.todos.unshift({
-    id: 'mac-' + Date.now().toString(36),
+  const next = structuredClone(lifeosData);
+  next.todos ||= [];
+  const id = 'mac-' + genId();
+  rememberTodo({task:inp.value, priority:prio, id});
+  next.todos.unshift({
+    id,
     source: 'Mac工作台',
     date: toLocalDateStr(new Date()),
     priority: prio,
@@ -490,8 +627,8 @@ async function addQuickLifeOSTodo() {
     status: '⏳ 待办',
     done: false
   });
-  await lifeosPut('dataset', lifeosData);
-  inp.value = '';
+  if (!await saveLife(next)) return;
+  if (todoDraft.id === id) rememberTodo({});
   renderLifeOSReview();
   showToast('已添加到 Mac 待办清单');
 }
@@ -540,12 +677,12 @@ function renderLifeOSReview() {
     root.innerHTML = tabsHtml + `
       <div class="lo-toolbar">
         <div class="lo-inline-add">
-          <select id="loNewTodoPrio">
+          <select id="loNewTodoPrio" onchange="captureTodo()">
             <option value="P0">P0</option>
             <option value="P1" selected>P1</option>
             <option value="P2">P2</option>
           </select>
-          <input id="loNewTodoInput" type="text" placeholder="添加新的下一步待办，回车保存…" onkeydown="if(event.key==='Enter') addQuickLifeOSTodo()" />
+          <input id="loNewTodoInput" oninput="captureTodo()" type="text" placeholder="添加新的下一步待办，回车保存…" onkeydown="if(event.key==='Enter' && !event.isComposing) addQuickLifeOSTodo()" />
           <button class="pill-btn" onclick="addQuickLifeOSTodo()">添加</button>
         </div>
         <div class="lo-seg-mini">
@@ -556,7 +693,7 @@ function renderLifeOSReview() {
       </div>
       <div class="lo-todo-list">
         ${list.map((t) => `
-          <div class="lo-todo-row ${t.done ? 'done' : ''}" onclick="toggleLifeOSTodo('${t.id}')">
+          <div class="lo-todo-row ${t.done ? 'done' : ''}" data-id="${escapeHTML(t.id)}" onclick="toggleLifeOSTodo(this.dataset.id)">
             <span class="lo-check">${t.done ? '✓' : ''}</span>
             <div class="lo-todo-body">
               <div class="lo-todo-head">
@@ -570,6 +707,9 @@ function renderLifeOSReview() {
         `).join('') || '<div class="empty-state">当前筛选下没有待办</div>'}
       </div>
     `;
+    const input = document.getElementById('loNewTodoInput');
+    input.value = todoDraft.task || '';
+    document.getElementById('loNewTodoPrio').value = todoDraft.priority || 'P1';
   } else {
     const habits = lifeosData.habits || [];
     const sys = lifeosData.habit_system || [];
@@ -607,12 +747,15 @@ function setLifeOSCreativeTab(tab) { lifeosCreativeTab = tab; renderLifeOSCreati
 
 async function pullMobileInspirationsToLifeOS() {
   if (!lifeosData) return;
+  const next = structuredClone(lifeosData);
+  next.ideas ||= [];
   const mobileInsp = activeEntries().filter((e) => e.category === 'inspiration');
   const existing = new Set((lifeosData.ideas || []).map((x) => x['原始想法 / 观察']));
   let added = 0;
   for (const e of mobileInsp) {
     if (!e.content || existing.has(e.content)) continue;
-    lifeosData.ideas.unshift({
+    existing.add(e.content);
+    next.ideas.unshift({
       '日期': parseEntryDateStr(e.created_at),
       '来源': '手机随心记',
       '主题标签': (e.tags || []).map((t) => '#' + t).join(' ') || '随手灵感',
@@ -624,7 +767,7 @@ async function pullMobileInspirationsToLifeOS() {
     added++;
   }
   if (added > 0) {
-    await lifeosPut('dataset', lifeosData);
+    if (!await saveLife(next)) return;
     renderLifeOSCreative();
     showToast(`已从随手记收纳 ${added} 条新灵感`);
   } else {
@@ -791,6 +934,66 @@ function renderLifeOSArchive() {
   `;
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  setTimeout(initLifeOS, 120);
-});
+if (document.readyState==='loading') window.addEventListener('DOMContentLoaded',()=>setTimeout(initLifeOS,120));
+else setTimeout(initLifeOS,120);
+
+// History files stay on the Mac. Restore only a previewed, digest-checked copy.
+async function openLifeHistory() {
+  const dialog = document.getElementById('lifeHistory');
+  const list = dialog.querySelector('select');
+  const preview = dialog.querySelector('pre');
+  const summary = dialog.querySelector('p');
+  const restore = document.getElementById('lifeRestore');
+  const exportBtn = document.getElementById('lifeHistoryExport');
+  let selected = null;
+  function reset(message) {
+    selected = null;
+    preview.textContent = '';
+    summary.textContent = message;
+    restore.disabled = exportBtn.disabled = true;
+  }
+  list.replaceChildren();
+  reset('正在读取历史版本…');
+  dialog.showModal();
+  dialog.onclose = () => { reset(''); list.replaceChildren(); };
+  list.onchange = async () => {
+    const key = list.value;
+    reset('正在校验备份…');
+    try {
+      const {data} = await lifeRequest('/history/' + key);
+      if (!dialog.open || key !== list.value) return;
+      const counts = obj => Object.values(obj || {}).reduce((n,v) => n + (Array.isArray(v) ? v.length : 0), 0);
+      const differences = [...new Set([...Object.keys(lifeosData || {}), ...Object.keys(data)])]
+        .filter(k => canonical(data[k]) !== canonical(lifeosData?.[k]));
+      const labels = {todos:'待办',ideas:'灵感',logs:'流水',reviews:'复盘'};
+      summary.textContent = '当前窗口 ' + counts(lifeosData) + ' 条 → 历史 ' + counts(data) + ' 条。' +
+        (differences.length ? '有变化的字段：' + differences.map(k => labels[k] || k).join('、') : '内容相同。');
+      preview.textContent = JSON.stringify(data, null, 2);
+      preview.scrollTop = 0;
+      selected = data;
+      exportBtn.disabled = false;
+      restore.disabled = !lifeRevision || !differences.length;
+    } catch (_) {
+      if (key === list.value) reset('历史文件不可用或校验失败，未恢复。');
+    }
+  };
+  exportBtn.onclick = () => saveExportBlobSmart(new Blob([JSON.stringify(selected, null, 2)],
+    {type:'application/json'}), 'LifeOS-' + list.value.slice(0,12) + '.json');
+  restore.onclick = async () => {
+    if (!selected || !confirm('恢复预览内容？当前非空版本会先存入历史，可再次恢复。')) return;
+    const data = selected;
+    dialog.close();
+    if (!await saveLife(data, 'import')) return;
+    renderLifeOSView(currentView);
+    showToast('已恢复历史版本');
+  };
+  try {
+    const {items} = await lifeRequest('/history');
+    if (!dialog.open) return;
+    if (!items.length) { reset('尚无历史版本。导入、恢复或清空前会保留当前非空版本。'); return; }
+    for (const item of items) {
+      list.add(new Option(new Date(item.modified*1000).toLocaleString() + ' · ' + item.id.slice(0,10), item.id));
+    }
+    await list.onchange();
+  } catch (_) { reset('历史列表不可用，请检查本地服务版本。'); }
+}
