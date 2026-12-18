@@ -1,6 +1,6 @@
 // Derived views only. The original entry ID remains the unit of sync and recovery.
 const sx = id => document.getElementById(id);
-const shelfModes = {all:'全部',pending:'待办',done:'已完成',clip:'收藏',published:'已发表',loose:'未归档',onenote:'导入资料'};
+const shelfModes = {all:'全部',pending:'待办',sprout:'发芽',done:'已完成',clip:'收藏',published:'已发表',loose:'未归档',onenote:'导入资料'};
 let shelfMode='all', shelfTopic='', shelfLimit=40, shelfTimer, filingBase;
 let indexSource, shelfIndex=[];
 const foldText = value => String(value||'').normalize('NFKC').toLowerCase();
@@ -53,6 +53,7 @@ function findNotes(query,{mode='all',folder='',type='',tag='',topic=''}={}){
   const found=[];
   for(const row of libraryRows()){
     const {e,title,other,body,tagSet}=row;
+    if(mode==='sprout' && (typeof Sprout==='undefined'||!Sprout.refs(e).length))continue;
     if(mode==='clip' && !e.clip || mode==='published' && !e.published || mode==='loose' && row.folder ||
        mode==='onenote' && e.device!=='onenote-import')continue;
     if((mode==='pending'||mode==='done') && noteTaskState(e)!==mode)continue;
@@ -157,7 +158,7 @@ function renderShelf(){
   sx('shelfStats').textContent=rows.length+' 篇'+(shelfTopic?' · '+shelfTopic+' 主题':'');
   sx('shelfMore').hidden=rows.length<=shelfLimit;
   sx('shelfList').replaceChildren(...rows.slice(0,shelfLimit).map(resultCard));
-  if(!rows.length)sx('shelfList').textContent=shelfMode==='pending'?'没有匹配的待办。写笔记时勾选「待办」，也可以在阅读页点「＋待办」。':
+  if(!rows.length)sx('shelfList').textContent=shelfMode==='sprout'?'打开普通笔记，点「发芽」找回相关旧文。保存的追问会出现在这里。':shelfMode==='pending'?'没有匹配的待办。写笔记时勾选「待办」，也可以在阅读页点「＋待办」。':
     shelfMode==='done'?'没有匹配的已完成笔记。点待办旁的圆圈即可完成。':'没有匹配的笔记。试试减少筛选条件，或在文章阅读页点「整理」。';
 }
 function resetShelf(){shelfLimit=40;renderShelf()}
@@ -194,7 +195,7 @@ async function saveFiling(){
 function filingHTML(e){
   if(!isOrdinary(e))return '';
   const source=cleanSource(e.source_url);
-  return '<div class="sx-filing"><button onclick="editFiling()">整理</button>'+taskControlsHTML(e)+
+  return '<div class="sx-filing"><button onclick="editFiling()">整理</button>'+taskControlsHTML(e)+(typeof Sprout==='undefined'?'':Sprout.launch(e))+
     [e.folder,e.clip?'收藏':'',e.published?'已发表':''].filter(Boolean).map(x=>'<span>'+escapeHTML(String(x))+'</span>').join('')+
     (source?'<a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(source)+'">打开原文 ↗</a>':'')+'</div>';
 }
@@ -395,7 +396,11 @@ function archiveHealth(data){
         issues?.network?'无法连接 iCloud':'iCloud 上传异常';
       const action=issues?.quota?'建议先另存到硬盘。在「系统设置 → Apple 账户 → iCloud」管理空间后，点「刷新」核对。':
         '请检查 Apple 账户与网络，稍后刷新或另存到硬盘。';
-      warning=warning||reason;
+      // A full iCloud account stays visible in Settings, without a recurring banner.
+      // Keep independent failures visible even when other files also hit the quota.
+      const alert=issues?.account?'iCloud 账户需验证':issues?.network?'无法连接 iCloud':
+        issues?.quota===failed && !issues?.other?'':'iCloud 上传异常';
+      warning=warning||alert;
       detail=reason+'。'+counts+'，'+failed+' 个失败。'+action;
     }else if(uploaded===total){
       detail='macOS 报告 iCloud '+counts+'。尚未在另一台设备验证。';
@@ -427,7 +432,7 @@ async function loadArchiveStatus(background=false){
     sx('archiveSummary').textContent=v.length?'最近版本 · '+versionLabel(v[0])+' · 共 '+v.length+' 份':'还没有可演练的版本';
     const el=sx('cloudHealth');
     el.textContent=detail;
-    el.classList.toggle('sx-warning',!!warning);
+    el.classList.toggle('sx-warning',!!warning || !!data.upload?.failed);
   }catch(err){
     if(seq!==archiveSeq || sx('safePanel').hidden)return;
     sx('archiveSummary').textContent='暂时无法核对 Mac 备份状态，请稍后刷新。';

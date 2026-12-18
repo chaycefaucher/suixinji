@@ -354,11 +354,12 @@ async function commitPlan(plan,local,missing) {
   const after=openId && allEntries.find(e=>e.id===openId);
   if (openId && readerState.id===openId && before && after && canonical(before)!==canonical(after)) {
     if (reading) stopReading();
-    if (readerState.editing || draftSession || document.getElementById('readerTitleHeading')?.querySelector('input')) {
+    if (readerState.editing || draftSession || document.getElementById('readerScroll')?.querySelector('.reader-title-input')) {
       showToast('另一端已更新 · 你的编辑会单独保留');
     } else if (after.deleted_at) {closeReader();showToast('另一端已删除，可从回收站恢复');}
     else await openReader(openId);
   }
+  if (openId && !readerState.editing && typeof Sprout!=='undefined') Sprout.mount();
   return {missing,conflicts:plan.conflicts};
 }
 async function diskRequest(body) {

@@ -1924,6 +1924,7 @@ async function openReader(id, opts = {}) {
       <div class="reader-title-hint">${e.title ? '点击标题可直接修改 · 双击正文直接编辑' : '智能提炼标题 · 点击可修改 · 双击正文直接编辑'}</div>
     </div>
     ${filingHTML(e)}
+    <div id="sp-root"></div>
     ${buildReaderTagSectionHTML(e, false)}
     ${imgHtml}
     <div class="reader-body" ondblclick="enterReaderEditMode('${e.id}')">${autoFormatReaderBody(e.content || '', usedFirstLine)}</div>
@@ -1933,6 +1934,7 @@ async function openReader(id, opts = {}) {
       <span>共 ${(e.content || '').length} 字</span>
     </div>
   `;
+  if(typeof Sprout!=='undefined')Sprout.mount();
   if (switchingNote) scrollEl.scrollTop = 0;
   document.getElementById('readerOverlay').classList.add('open');
 }
