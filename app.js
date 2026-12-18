@@ -87,6 +87,7 @@ let allEntries = [];
 const mediaUrlCache = new Map();
 
 let currentView = 'magazine';
+let followMagLatest = true;
 let magDateStr = toLocalDateStr(new Date());
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
@@ -370,7 +371,7 @@ function switchView(view) {
     if (typeof requestOpenBlog === 'function') requestOpenBlog();
     return;
   }
-  if(view!=='magazine'){++magazineRequest;resetPastCover();document.getElementById('magCollage').replaceChildren()}
+  if(view!=='magazine'){++magazineRequest;releaseMagazinePhotos();resetPastCover();document.getElementById('magCollage').replaceChildren()}
   currentView = view;
   document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
   const sec = document.getElementById('view-' + view);
@@ -526,10 +527,17 @@ function togglePastImages(enabled){
   if(!enabled){resetPastCover();memoryCoverByDay.clear();document.getElementById('magCollage').replaceChildren()}
   if(currentView==='magazine')renderMagazine();
 }
+function magazinePrivate(e){
+  return !isOrdinary(e) || e.privacy==='private' || e.ct || e.iv ||
+    /#隐私|#财务|privacy:\s*private/i.test((e.title||'')+' '+(e.content||'')) ||
+    e.tags?.some(t=>/^#?(隐私|财务)$/.test(t));
+}
 function magazinePhotos(entries,day){
-  const blocked=new Set(),today=[],earlier=[],seen=new Set(),pinned=new Set();
+  let hasPhotos=false;
+  const hidden=new Set(),blocked=new Set(),today=[],earlier=[],seen=new Set(),pinned=new Set();
   for(const e of entries) for(const photo of e.images||[]){
-    if(photo.sealed || !isOrdinary(e) || e.clip || e.tags?.includes('不做封面') ||
+    if(photo.sealed || magazinePrivate(e))hidden.add(photo.hash);
+    if(e.clip || e.tags?.includes('不做封面') ||
        /#不做封面/.test(e.content||''))blocked.add(photo.hash);
   }
   for(const e of entries){
@@ -537,7 +545,9 @@ function magazinePhotos(entries,day){
     const date=parseEntryDateStr(e.created_at);
     if(date>day)continue;
     for(const im of e.images||[]){
-      if(!im.hash || blocked.has(im.hash))continue;
+      if(!im.hash || hidden.has(im.hash))continue;
+      if(date===day)hasPhotos=true;
+      if(blocked.has(im.hash))continue;
       if(e.tags?.includes('封面') || /#封面(?:\s|$)/.test(e.content||''))pinned.add(im.hash);
       if(date===day)today.push({e,hash:im.hash});
       else if(!seen.has(im.hash)){
@@ -547,7 +557,7 @@ function magazinePhotos(entries,day){
     }
   }
   today.sort((a,b)=>entryTimeMs(b.e)-entryTimeMs(a.e));
-  return {today,earlier,pinned};
+  return {today,earlier,pinned,hidden,hasPhotos};
 }
 function coverCaption(entry){
   return (entry.content||'').replace(/#[\u4e00-\u9fa5\w\-/]+/g,'').trim().slice(0,40);
@@ -583,19 +593,20 @@ function landscapeScore(image){
   }
   const contrast=Math.sqrt(Math.max(0,sq/n-(sum/n)**2));
   const nature=(sky+green+blue+warm)/n;
-  if(gray>.72*n || clipped>.31*n || edges>.08*n || flat>.14*n ||
-    detail<.042*n || contrast<18 || nature<.18 || detail>.70*n)return null;
+  if(gray>.72*n || clipped>.31*n || edges>.13*n || flat>.22*n ||
+    detail<.042*n || contrast<18 || detail>.85*n)return null;
   const score=45*Math.min(1,nature/.48)+18*Math.min(1,detail/(n*.35))+
     12*Math.min(1,contrast/52)+8*Math.min(1,width/height/1.35)-
     (42*gray+80*clipped+95*edges+24*flat)/n;
-  return score>=60?{score,portrait:width<height*.95}:null;
+  // A real photo can have muted colours. Reserve scenery thresholds for archive picks.
+  return {score,portrait:width<height*.95,scenic:nature>=.18 && score>=42};
 }
 
 const coverRatings=new Map();
 async function reviewCover(hash,manual){
   if(!manual && coverRatings.has(hash))return coverRatings.get(hash);
   const blob=(await idbGet('media',hash).catch(()=>null))?.blob;
-  if(!blob?.size)return null;
+  if(!await validMediaBlob(hash,blob).catch(()=>false))return null;
   const url=URL.createObjectURL(blob);
   try{
     const image=new Image();
@@ -609,9 +620,9 @@ async function reviewCover(hash,manual){
   }catch(_){return null}
   finally{URL.revokeObjectURL(url)}
 }
-async function selectCover({today,earlier,pinned},day,seq,shuffle){
-  const items=today.map(({hash})=>({hash,date:day}));
-  if(showPastImages())items.push(...earlier);
+async function selectCover({today,earlier,pinned,hasPhotos},day,seq,shuffle){
+  const items=today.map(({hash,e})=>({hash,date:day,time:entryTimeMs(e)}));
+  if(!hasPhotos && !today.length && showPastImages())items.push(...earlier);
   const seen=new Set(),ranked=[];
   const recent=items.sort((a,b)=>b.date.localeCompare(a.date)).filter(({hash,date})=>{
     if(seen.has(hash) || Date.parse(day)-Date.parse(date)>90*86400000)return false;
@@ -619,24 +630,33 @@ async function selectCover({today,earlier,pinned},day,seq,shuffle){
     return true;
   });
   // Bound work on phones. Decode one local photo at a time, never request cloud originals.
-  recent.sort((a,b)=>Number(pinned.has(b.hash))-Number(pinned.has(a.hash)));
+  if(today.length)recent.sort((a,b)=>Number(pinned.has(b.hash))-Number(pinned.has(a.hash)));
   for(const item of recent.slice(0,24)){
     if(seq!==magazineRequest)return null;
-    const rating=await reviewCover(item.hash,pinned.has(item.hash));
-    if(!rating)continue;
-    const days=(Date.parse(day)-Date.parse(item.date))/86400000;
-    ranked.push({...item,...rating,score:rating.score-Math.min(22,days*.45)});
+    const pin=pinned.has(item.hash);
+    const rating=await reviewCover(item.hash,pin);
+    if(!rating || (!today.length && !pin && !rating.scenic))continue;
+    ranked.push({...item,...rating,pin});
   }
   if(seq!==magazineRequest || !ranked.length)return null;
-  ranked.sort((a,b)=>b.score-a.score);
-  const previous=memoryCoverByDay.get(day);
+  ranked.sort((a,b)=>b.date.localeCompare(a.date) || Number(b.pin)-Number(a.pin) ||
+    (b.time||0)-(a.time||0) || b.score-a.score);
+  let previous=memoryCoverByDay.get(day);
+  const key='sxj_mag_cover';
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(key))}catch(_){}
+  if(!previous && saved?.day===day && saved.manual)previous=saved;
   const index=ranked.findIndex(photo=>photo.hash===previous?.choice);
   const keep=index>=0 && (shuffle || previous.best===ranked[0].hash);
-  const chosen=ranked[keep?(index+Number(shuffle))%ranked.length:0];
+  // Rotate archive covers on reopening, never on background refresh.
+  const rotate=!today.length && !keep && ranked.length>1 && ranked[0].hash===saved?.choice;
+  const chosen=ranked[keep?(index+Number(shuffle))%ranked.length:Number(rotate)];
   const same=chosen.hash===currentPastHash && pastCoverURL;
   const blob=same?null:(await idbGet('media',chosen.hash).catch(()=>null))?.blob;
   if(seq!==magazineRequest || (!same && !blob?.size))return null;
-  memoryCoverByDay.set(day,{choice:chosen.hash,best:ranked[0].hash});
+  const state={day,choice:chosen.hash,best:ranked[0].hash,manual:!!(shuffle || (keep && previous.manual))};
+  memoryCoverByDay.set(day,state);
+  if(followMagLatest)try{localStorage.setItem(key,JSON.stringify(state))}catch(_){}
   return {...chosen,url:same || URL.createObjectURL(blob),canChange:ranked.length>1};
 }
 let pastCoverURL='',currentPastHash='';
@@ -659,10 +679,13 @@ function drawPastCover(container,photo){
 }
 
 async function renderMagazine(shuffle=false) {
-  const seq=++magazineRequest, day=magDateStr;
-  const d = new Date(magDateStr + 'T12:00:00');
+  const seq=++magazineRequest;
   const todayStr = toLocalDateStr(new Date());
   const recDates = getRecordedDates();
+  const latest=recDates.filter(date=>date<=todayStr).pop();
+  if(followMagLatest && latest>magDateStr)magDateStr=latest;
+  const day=magDateStr;
+  const d = new Date(day + 'T12:00:00');
   const prevDate = [...recDates].reverse().find((x) => x < magDateStr);
   const nextDate = recDates.find((x) => x > magDateStr);
 
@@ -706,14 +729,14 @@ async function renderMagazine(shuffle=false) {
   }
   const pool=magazinePhotos(allEntries,day);
   const {today}=pool;
-  if(currentPastHash && ![...today,...pool.earlier].some(p=>p.hash===currentPastHash)){
+  if(currentPastHash && !(pool.hasPhotos?today:pool.earlier).some(p=>p.hash===currentPastHash)){
     resetPastCover();
     collageEl.replaceChildren();
   }
   const stamp=document.getElementById('issueDate');
   stamp.dateTime=day;
   stamp.textContent=day.replaceAll('-','.');
-  renderMagazineNotes(dayEntries,today);
+  renderMagazineNotes(dayEntries,pool.hidden);
   const manual=!!MAG_STYLE_OVERRIDES[day];
   const past=manual?null:await selectCover(pool,day,seq,shuffle);
   if(seq!==magazineRequest){if(past && past.url!==pastCoverURL)URL.revokeObjectURL(past.url);return}
@@ -798,7 +821,57 @@ async function renderMagazine(shuffle=false) {
   }
 
 }
-function renderMagazineNotes(dayEntries,today){
+const magazineURLs=new Set();
+function renderPhotoStrip(article,photos){
+  const strip=document.createElement('div');
+  strip.className='mag-photo-strip';
+  article.append(strip);
+  photos.forEach(({hash},i)=>{
+    const btn=document.createElement('button');
+    btn.type='button';
+    strip.append(btn);
+    async function load(){
+      btn.disabled=true;
+      btn.textContent='读取中';
+      const blob=(await idbGet('media',hash).catch(()=>null))?.blob;
+      if(!btn.isConnected)return;
+      const retry=()=>{
+        btn.disabled=false;
+        btn.textContent='重试载图';
+        btn.setAttribute('aria-label','第 '+(i+1)+' 张图片未载入，点按重试同步');
+        btn.onclick=async event=>{
+          event.stopPropagation();
+          btn.disabled=true;
+          btn.textContent='核对中';
+          try{await syncWithServer(true)}finally{if(btn.isConnected)load()}
+        };
+      };
+      if(!await validMediaBlob(hash,blob).catch(()=>false))return retry();
+      if(!btn.isConnected)return;
+      const url=URL.createObjectURL(blob);
+      magazineURLs.add(url);
+      const img=new Image();
+      img.alt='';
+      img.loading='lazy';
+      img.decoding='async';
+      img.onerror=retry;
+      img.src=url;
+      btn.replaceChildren(img);
+      btn.setAttribute('aria-label','放大第 '+(i+1)+' 张配图');
+      btn.disabled=false;
+      btn.onclick=event=>{event.stopPropagation();openLightbox(url)};
+    }
+    load();
+  });
+}
+function releaseMagazinePhotos(){
+  for(const url of magazineURLs)URL.revokeObjectURL(url);
+  magazineURLs.clear();
+}
+function renderMagazineNotes(dayEntries,hidden){
+  releaseMagazinePhotos();
+  const photos=dayEntries.map(e=>(e.images||[]).filter(p=>p.hash && !hidden.has(p.hash)));
+  const count=photos.reduce((n,list)=>n+list.length,0);
   const tlEl = document.getElementById('magTimeline');
   if (dayEntries.length === 0) {
     tlEl.innerHTML = `<div class="empty-state">这一天还没有记录。</div>`;
@@ -806,7 +879,7 @@ function renderMagazineNotes(dayEntries,today){
     return;
   }
 
-  tlEl.innerHTML = `<div class="mag-section-divider"><span>手记</span><span>${dayEntries.length} 条记录</span></div>` + dayEntries.map((e) => {
+  tlEl.innerHTML = `<div class="mag-section-divider"><span>手记</span><span>${dayEntries.length} 条记录</span></div>` + dayEntries.map((e,i) => {
     const c = CATS[normalizeCat(e.category)];
     const long = isLongText(e.content);
     const titleHtml = (e.conflict_of ? '<div class="cat-micro">冲突副本</div>' : '') + (e.title ? `<div class="card-entry-title">${escapeHTML(e.title)}</div>` : '');
@@ -816,7 +889,7 @@ function renderMagazineNotes(dayEntries,today){
         <div class="mag-entry-meta">
           <div class="mag-entry-left">
             <span class="entry-time">${formatHHMM(e.created_at)}</span>
-            ${e.images?.length?'<span class="mag-images">'+e.images.length+' 图</span>':''}
+            ${photos[i].length?'<span class="mag-images">'+photos[i].length+' 图</span>':''}
             <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}${taskBadgeHTML(e)}</span>
           </div>
           <button class="mag-more" aria-haspopup="dialog" aria-label="更多笔记操作" onclick="event.stopPropagation();openMagazineActions('${e.id}')">•••</button>
@@ -833,10 +906,13 @@ function renderMagazineNotes(dayEntries,today){
     `;
   }).join('');
 
+  tlEl.querySelectorAll('.mag-entry').forEach((article,i)=>{
+    if(photos[i].length)renderPhotoStrip(article,photos[i]);
+  });
   const wordCount = dayEntries.reduce((acc, e) => acc + (e.content || '').length, 0);
   document.getElementById('magFooter').innerHTML = `
     <span>当日 ${dayEntries.length} 条记录 · ${wordCount} 字</span>
-    <span>${today.length ? today.length + ' 张配图' : ''}</span>
+    <span>${count ? count + ' 张配图' : ''}</span>
   `;
 }
 
@@ -862,13 +938,13 @@ function shiftMagDay(delta) {
   if (!recDates.length) return;
   if (delta < 0) {
     const prev = [...recDates].reverse().find((x) => x < magDateStr);
-    if (prev) { magDateStr = prev; renderMagazine(); }
+    if (prev) { followMagLatest=false; magDateStr = prev; renderMagazine(); }
   } else {
     const next = recDates.find((x) => x > magDateStr);
-    if (next) { magDateStr = next; renderMagazine(); }
+    if (next) { followMagLatest=false; magDateStr = next; renderMagazine(); }
   }
 }
-function jumpMagToday() { magDateStr = toLocalDateStr(new Date()); renderMagazine(); }
+function jumpMagToday() { followMagLatest=true; magDateStr = toLocalDateStr(new Date()); renderMagazine(); }
 
 function setStreamCat(cat) {
   streamCat = cat;
@@ -1009,7 +1085,7 @@ async function renderCalendar() {
     const info = byDay.get(dayStr);
     const cell = document.createElement('div');
     cell.className = 'cal-cell' + (dayStr === todayStr ? ' today' : '');
-    cell.onclick = () => { magDateStr = dayStr; switchView('magazine'); };
+    cell.onclick = () => { followMagLatest=false; magDateStr = dayStr; switchView('magazine'); };
     if (info && info.photoHash) {
       cell.classList.add('has-photo');
       const img = document.createElement('img');
@@ -2397,7 +2473,7 @@ async function commitComposer(session) {
   await finishDraft(session);
   if (composerCat !== 'journal') try { localStorage.removeItem('suixinji_draft_open'); localStorage.removeItem('suixinji_draft_text'); } catch (_) {}
   closeComposer();
-  if (!wasEdit) magDateStr = toLocalDateStr(new Date());
+  if (!wasEdit) { followMagLatest=true; magDateStr = toLocalDateStr(new Date()); }
   try {
     await loadLocalEntries();
     renderAll();

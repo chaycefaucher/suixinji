@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="./icons/favicon.png" />
-  <link rel="stylesheet" href="./styles.css?v=2.8" />
+  <link rel="stylesheet" href="./styles.css?v=2.9" />
 </head>
 <body>
   <div class="app-shell">
@@ -229,7 +229,7 @@
           <div class="settings-card">
             <button id="sideBlogBtn" class="settings-row" onclick="requestOpenBlog()">私密日志 <span class="row-right">Blog ›</span></button>
             <label class="settings-row">
-              <span>杂志封面可选用近 90 天的风景照</span>
+              <span>当天没有配图时，可用近 90 天的风景照做封面</span>
               <span class="ios-switch"><input type="checkbox" id="pastImagesToggle" onchange="togglePastImages(this.checked)" /><span class="ios-slider"></span></span>
             </label>
           </div>
@@ -240,12 +240,12 @@
                   <span class="sync-dot" id="setSyncDot"></span>
                   <span id="setSyncTitle" role="status">等待核对</span>
                 </div>
-                <div class="sync-hero-sub" id="setSyncSub">v2.8 · 可离线编辑</div>
+                <div class="sync-hero-sub" id="setSyncSub">v2.9 · 可离线编辑</div>
               </div>
               <button class="pill-btn" onclick="syncWithServer(true)">同步</button>
             </div>
             <div class="gh-config-box">
-              <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">GitHub 私有仓库同步（v2.8 · 前台自动核对）</div>
+              <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">GitHub 私有仓库同步（v2.9 · 前台自动核对）</div>
               <div class="gh-field-row">
                 <input id="ghRepoInput" type="text" placeholder="私有仓库，如 用户名/私有数据仓库" />
                 <input id="ghBranchInput" type="text" placeholder="分支 main" style="max-width:105px;" />
@@ -677,17 +677,17 @@
     <input type="search" id="recoveryQuery" placeholder="搜索标题、正文或标签" aria-label="搜索恢复内容">
     <section id="recoveryList"></section>
   </dialog>
-  <script src="./writing.js?v=2.8"></script>
-  <script src="./recovery.js?v=2.8"></script>
-  <script src="./github-sync.js?v=2.8"></script>
-  <script src="./blog-vault.js?v=2.8"></script>
-  <script src="./doc-export.js?v=2.8"></script>
-  <script src="./library.js?v=2.8"></script>
-  <script src="./research.js?v=2.8"></script>
-  <script src="./sprout.js?v=2.8"></script>
-  <script src="./atlas.js?v=2.8"></script>
-  <script src="./app.js?v=2.8"></script>
-  <script data-src="./lifeos.js?v=2.8">
+  <script src="./writing.js?v=2.9"></script>
+  <script src="./recovery.js?v=2.9"></script>
+  <script src="./github-sync.js?v=2.9"></script>
+  <script src="./blog-vault.js?v=2.9"></script>
+  <script src="./doc-export.js?v=2.9"></script>
+  <script src="./library.js?v=2.9"></script>
+  <script src="./research.js?v=2.9"></script>
+  <script src="./sprout.js?v=2.9"></script>
+  <script src="./atlas.js?v=2.9"></script>
+  <script src="./app.js?v=2.9"></script>
+  <script data-src="./lifeos.js?v=2.9">
     if (!/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)) {
       const workbench=document.createElement('script');
       workbench.src=document.currentScript.dataset.src;
