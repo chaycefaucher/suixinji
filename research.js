@@ -14,6 +14,22 @@ const Research=(()=>{
     [/创作|创造力|灵感/,'creativity','在你最近一次创作中，哪条限制反而帮助你找到了灵感？'],
     [/短视频/,'short video','如果观众只看开头，能准确说出你的观点吗？']
   ];
+  const scenes=[
+    ['饮食',/饮食|营养|进食|减重|食物|减肥|\b(diet\w*|eating|food|nutrition\w*|weight loss)\b/i],
+    ['医疗',/患者|临床|治疗|\b(patients?|clinical|therapy|treatment|diabetes|cancer|medication)\b/i],
+    ['运动',/健身|运动|锻炼|\b(exercise|physical activity|sports?)\b/i],
+    ['阅读',/阅读|读书|看书|\breading\b/i],
+    ['教育',/学生|教学|学校|课堂|\b(students?|teaching|classroom|schools?)\b/i],
+    ['消费',/消费|购物|顾客|品牌|\b(consumers?|shopping|customers?|brands?)\b/i],
+    ['戒烟',/戒烟|吸烟|\b(smoking|tobacco)\b/i],
+    ['环保',/环保|节能|气候|\b(recycling|climate|environmental)\b/i]
+  ];
+  function scene(item,context){
+    const subject=item.excerpt||item.citation.title;
+    const domains=scenes.filter(([,re])=>re.test(subject));
+    const same=domains.find(([,re])=>re.test(context));
+    return same ? {score:2,label:same[0]} : domains.length ? {score:0,label:domains[0][0]} : {score:1};
+  }
   const local=['localhost','127.0.0.1'].includes(location.hostname);
   const names={book:'Open Library',paper:'Crossref',local:'微信读书'};
   const plain=x=>typeof x==='string'?x.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,180):'';
@@ -29,7 +45,7 @@ const Research=(()=>{
     if(url(c)){a.href=url(c);a.target='_blank';a.rel='noopener noreferrer'}
     a.textContent=plain(c.title)+(url(c)?' ↗':'');
     const by=document.createElement('small');
-    by.textContent=[names[c.kind],plain(c.author),plain(c.year),c.kind==='local'?'书摘第 '+Number(c.line)+' 行':''].filter(Boolean).join(' · ');
+    by.textContent=[names[c.kind],c.context?'跨场景 · '+plain(c.context):'',plain(c.author),plain(c.year),c.kind==='local'?'书摘第 '+Number(c.line)+' 行':''].filter(Boolean).join(' · ');
     box.append(a,by);root.append(box);
   }
   async function lookup(kind,q,signal){
@@ -63,7 +79,7 @@ const Research=(()=>{
       citation.key=kind+':'+(id||title+'#'+citation.line);
       if(seen.has(title.toLowerCase()))continue;
       seen.add(title.toLowerCase());matches.push({citation,excerpt});
-      if(matches.length===3)break;
+
     }
     return matches;
   }
@@ -79,7 +95,11 @@ const Research=(()=>{
     }
     const out=node('div','rs-out','');
     out.setAttribute('aria-live','polite');
+    const heading=panel.querySelector('.sp-head strong');
+    let previous;
     box.ontoggle=()=>{
+      if(box.open){previous=heading.textContent;heading.textContent='深度发芽'}
+      else if(previous)heading.textContent=previous;
       if(!box.open){clear();return}
       if(box.querySelector('input'))return;
       const topic=subjects.find(([pattern])=>pattern.test(text));
@@ -123,8 +143,17 @@ const Research=(()=>{
             (kind==='local'?'，在书摘中命中。':'，题名含检索词。请打开原文核实观点。');
           const question=topic&&(mapped||q===anchor)?topic[2]:'关于「'+q+'」，什么反例会让你修改原来的判断？';
           out.append(node('p','rs-reason',reason),node('h3','',question));
-          for(const {citation,excerpt} of results){
-            const card=node('article','rs-card','');source(card,citation);
+          const ranked=results.map(r=>({...r,...scene(r,quote.textContent+' '+q)})).sort((a,b)=>b.score-a.score);
+          const direct=ranked.filter(r=>r.score>0).slice(0,3);
+          const other=ranked.filter(r=>!r.score).slice(0,2);
+          const cross=node('details','rs-cross','');
+          if(!direct.length)out.append(node('p','','只找到其他场景的资料，不能直接用来支持这条笔记。'));
+          if(other.length)cross.append(node('summary','','跨场景参考 · '+other.map(r=>r.label).filter((x,i,a)=>a.indexOf(x)===i).join('、')));
+          for(const {citation,excerpt,score,label} of [...direct,...other]){
+            const card=node('article','rs-card','');
+            if(label)card.append(node('small','',score?'同一场景 · '+label:'跨场景 · '+label+'。哪些条件不同，可能让结论失效？'));
+            if(!score)citation.context=label;
+            source(card,citation);
             if(excerpt)card.append(node('p','',excerpt));
             const save=button('rs-save','保存出处与追问',async()=>{
               if(saving||!current())return;
@@ -138,8 +167,9 @@ const Research=(()=>{
               }catch(err){showToast(result?'已存本机，请从目录打开':err.message)}
               finally{saving=false;save.disabled=false;if(result)syncWithServer(false)}
             });
-            card.append(save);out.append(card);
+            card.append(save);(score?out:cross).append(card);
           }
+          if(other.length)out.append(cross);
           out.append(node('small','','只保存书目信息和追问，不复制书摘或论文正文。'));
         }catch(_){
           if(current())out.textContent=kind==='local'?'无法读取书摘，请核对本机服务和微信读书目录。':'暂时连不上 '+names[kind]+'，请稍后重试。';
