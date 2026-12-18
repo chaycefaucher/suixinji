@@ -15,7 +15,9 @@ const Sprout = (() => {
     ['习惯|拖延|执行力','两次记录里反复卡住的是哪一步？今天能把它缩小到什么程度？']
   ].map(([words,q])=>[new RegExp(words,'u'),q]);
   const ignored = /^(?:想法|选题|笔记|记录|日记|生活|待办|收藏|已发布|今天|昨天|明天|自己|这个|那个|这样|时候|东西|现在|感觉|已经|我们|他们|还是|可以|就是|怎么|什么|如果|因为|所以|一个|一下|真的|问题|觉得|需要|以后|很多|没有|然后|有点|最近|应该|非常|可能|如何|开始|之前|起来|其实|但是|一定|一直|一下子|为什么|自己的|一个人|的时候|不知道|我觉得)$/u;
-  const readable = e => isOrdinary(e) && !e.ct && !e.iv && !e.id.startsWith('__');
+  const readable = e => isOrdinary(e) && e.privacy!=='private' &&
+    !/#隐私|#财务|privacy:\s*private/i.test((e.title||'')+' '+(e.content||'')) &&
+    !e.tags?.some(t=>/^#?(隐私|财务)$/.test(t)) && !e.ct && !e.iv && !e.id.startsWith('__');
   const eligible = e => readable(e) && !e.sprout && !e.conflict_of &&
     !e.clip && !e.source_url && !e.tags?.some(t=>/^#?(?:AI\s*回答|收藏|剪藏)$/i.test(t)) && !!e.content?.trim();
   const refs = e => {
@@ -131,6 +133,7 @@ const Sprout = (() => {
     const preserve=active && eligible(seed) && root.sproutVersion===seed.updated_at;
     root.sproutVersion=seed?.updated_at;
     root.replaceChildren();
+    if(typeof Atlas!=='undefined')Atlas.hint(seed);
     if(go)go.hidden=!eligible(seed);
     if(!readable(seed))return;
     const panel=node('section','sp-panel','');
@@ -163,7 +166,7 @@ const Sprout = (() => {
       head.append(node('strong','','发芽 · 本机查找'),close);panel.append(head);
       if(typeof Research!=='undefined')Research.attach(panel,seed,{node,button,clip,insert,terms});
       if(!hits.length){
-        panel.append(node('p','','还没找到合适的另一篇。可以直接查书摘或论文。'));return;
+        panel.append(node('p','','还没找到合适的另一篇。可以查看知识图谱或找一本相关的书。'));return;
       }
       const {e,word,label,question}=hits[index];
       head.firstChild.textContent='发芽 · '+label;
@@ -208,5 +211,5 @@ const Sprout = (() => {
       if(preserve)panel.querySelector('.rs')?.replaceWith(active);
     }
   }
-  return {launch,mount,rank,refs,eligible};
+  return {launch,mount,rank,refs,eligible,readable,insert,terms,clip};
 })();

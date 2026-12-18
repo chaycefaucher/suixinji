@@ -31,9 +31,13 @@ const Research=(()=>{
     return same ? {score:2,label:same[0]} : domains.length ? {score:0,label:domains[0][0]} : {score:1};
   }
   const local=['localhost','127.0.0.1'].includes(location.hostname);
-  const names={book:'Open Library',paper:'Crossref',local:'微信读书'};
+  const names={book:'Open Library',paper:'旧版出处',local:'微信读书',epub:'电子书',article:'文章',blog:'作者原文'};
   const plain=x=>typeof x==='string'?x.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,180):'';
   function url(c){
+    if(c.kind==='local' && /^[a-zA-Z0-9]{8,100}$/.test(c.reader||''))return 'https://weread.qq.com/web/reader/'+c.reader;
+    if(['blog','article'].includes(c.kind)){
+      try{const u=new URL(c.link);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash)return u.href}catch(_){}
+    }
     if(c.kind==='book' && /^OL\d+W$/.test(c.id))return 'https://openlibrary.org/works/'+c.id;
     if(c.kind==='paper' && /^10\.\d{4,9}\/[^\s]+$/i.test(c.id))return 'https://doi.org/'+c.id.split('/').map(encodeURIComponent).join('/');
     return '';
@@ -45,41 +49,40 @@ const Research=(()=>{
     if(url(c)){a.href=url(c);a.target='_blank';a.rel='noopener noreferrer'}
     a.textContent=plain(c.title)+(url(c)?' ↗':'');
     const by=document.createElement('small');
-    by.textContent=[names[c.kind],c.context?'跨场景 · '+plain(c.context):'',plain(c.author),plain(c.year),c.kind==='local'?'书摘第 '+Number(c.line)+' 行':''].filter(Boolean).join(' · ');
+    by.textContent=[names[c.kind],c.context?'跨场景 · '+plain(c.context):'',plain(c.author),plain(c.year),plain(c.chapter),plain(c.section),c.line?(c.kind==='epub'?'第 '+Number(c.line)+' 段':'第 '+Number(c.line)+' 行'):''].filter(Boolean).join(' · ');
     box.append(a,by);root.append(box);
   }
+  function citationFor(item){
+    const kind=['local','article','epub'].includes(item.kind)?item.kind:'local';
+    const citation={kind,title:plain(item.title),author:plain(item.author),chapter:plain(item.chapter),
+      line:Number(item.line),section:plain(item.section)};
+    if(kind==='local'&&item.reader)citation.reader=item.reader;
+    if(kind==='article'&&item.link)citation.link=item.link;
+    citation.key=kind+':'+(item.uid||citation.title+'#'+citation.line);
+    return citation;
+  }
+  async function library(query,signal){
+    if(!local)throw Error();
+    const r=await fetch('./api/sprout-books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query),
+      cache:'no-store',credentials:'omit',redirect:'error',signal});
+    if(!r.ok)throw Error();
+    return r.json();
+  }
   async function lookup(kind,q,signal){
-    let endpoint,opts={signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'};
-    if(kind==='local'&&local){
-      endpoint='./api/sprout-books';
-      Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({term:q})});
-      // The loopback server validates the same-origin Origin header.
-      delete opts.referrerPolicy;
-    }else if(kind==='book')endpoint='https://openlibrary.org/search.json?'+new URLSearchParams({q,limit:12,fields:'key,title,author_name,first_publish_year'});
-    else if(kind==='paper')endpoint='https://api.crossref.org/works?'+new URLSearchParams({'query.title':q,filter:'type:journal-article',rows:12,select:'title,author,DOI,published'});
-    else throw Error();
-    const response=await fetch(endpoint,opts);
+    if(kind==='local'){
+      const data=await library({term:q},signal);
+      return data.hits.map(i=>({citation:citationFor(i),excerpt:plain(i.excerpt)}));
+    }
+    const endpoint='https://openlibrary.org/search.json?'+new URLSearchParams({q,limit:12,fields:'key,title,author_name,first_publish_year'});
+    const response=await fetch(endpoint,{signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
     if(!response.ok)throw Error();
-    const data=await response.json();
-    const raw=kind==='book'?data.docs:kind==='local'?data.hits:data.message?.items;
-    if(!Array.isArray(raw))throw Error();
-    const matches=[],seen=new Set();
-    for(const item of raw){
-      const title=plain(kind==='paper'?item.title?.[0]:item.title);
-      const excerpt=kind==='local'?plain(item.excerpt):'';
-      const field=(excerpt||title).normalize('NFKC').toLowerCase();
-      if(!title||!q.toLowerCase().split(/\s+/).every(w=>field.includes(w)))continue;
-      const author=kind==='local'?plain(item.author):kind==='book'?plain(item.author_name?.[0]):
-        (item.author||[]).slice(0,2).map(a=>[plain(a.given),plain(a.family)||plain(a.name)].filter(Boolean).join(' ')).filter(Boolean).join('、');
-      const year=String(item.first_publish_year||item.published?.['date-parts']?.[0]?.[0]||'');
-      const id=kind==='paper'?plain(item.DOI):kind==='book'?plain(item.key).split('/').pop():'';
-      const citation={kind,id,title,author,year:/^\d{4}$/.test(year)?year:''};
-      if(kind==='local')citation.line=Number(item.line);
-      else if(!url(citation))continue;
-      citation.key=kind+':'+(id||title+'#'+citation.line);
-      if(seen.has(title.toLowerCase()))continue;
-      seen.add(title.toLowerCase());matches.push({citation,excerpt});
-
+    const data=await response.json(), matches=[],seen=new Set();
+    for(const item of data.docs){
+      const title=plain(item.title),id=plain(item.key).split('/').pop();
+      if(!title||seen.has(id)||!q.toLowerCase().split(/\s+/).every(w=>title.toLowerCase().includes(w)))continue;
+      const citation={kind:'book',title,id,author:plain(item.author_name?.[0]),year:String(item.first_publish_year||''),key:'book:'+id};
+      if(!url(citation))continue;
+      seen.add(id);matches.push({citation});
     }
     return matches;
   }
@@ -87,7 +90,7 @@ const Research=(()=>{
     const text=seed.content;
     if(/#(?:隐私|财务)|privacy:\s*private/i.test(text))return;
     const box=node('details','rs','');
-    box.append(node('summary','',local?'深度发芽 · 查书摘、书籍与论文':'深度发芽 · 查书籍与论文'));
+    box.append(node('summary','',local?'找书 · 本机知识库与在线书目':'找书 · 在线书目'));
     panel.append(box);
     let request,serial=0,saving=false;
     function clear(){
@@ -98,7 +101,7 @@ const Research=(()=>{
     const heading=panel.querySelector('.sp-head strong');
     let previous;
     box.ontoggle=()=>{
-      if(box.open){previous=heading.textContent;heading.textContent='深度发芽'}
+      if(box.open){previous=heading.textContent;heading.textContent='找一本书'}
       else if(previous)heading.textContent=previous;
       if(!box.open){clear();return}
       if(box.querySelector('input'))return;
@@ -114,12 +117,12 @@ const Research=(()=>{
       const choices=node('div','rs-choices','');
       if(topic)for(const word of [anchor,topic[1]])choices.append(button('',word,()=>{input.value=word;input.oninput()}));
       const actions=node('div','rs-buttons','');
-      for(const [kind,label] of [['local','我的书摘'],['book','查书籍'],['paper','查论文']]){
+      for(const [kind,label] of [['local','查本机'],['book','查书籍']]){
         if(kind==='local'&&!local)continue;
         actions.append(button('',label,()=>search(kind)));
       }
       box.append(quote,node('small','','确认检索词，可修改'),input,choices,actions,
-        node('small','',(local?'书摘只在 Mac 查找。':'')+'点查书籍或查论文，只向 Open Library 或 Crossref 发送框里的词。'),out);
+        node('small','',(local?'书摘只在 Mac 查找。':'')+'点查书籍，仅向 Open Library 发送框里的词。'),out);
       async function search(kind){
         if(saving)return;
         clear();
@@ -170,12 +173,12 @@ const Research=(()=>{
             card.append(save);(score?out:cross).append(card);
           }
           if(other.length)out.append(cross);
-          out.append(node('small','','只保存书目信息和追问，不复制书摘或论文正文。'));
+          out.append(node('small','','只保存出处和追问，摘录留在本机。'));
         }catch(_){
           if(current())out.textContent=kind==='local'?'无法读取书摘，请核对本机服务和微信读书目录。':'暂时连不上 '+names[kind]+'，请稍后重试。';
         }finally{clearTimeout(timer)}
       }
     };
   }
-  return {attach,source};
+  return {attach,source,library,citationFor,local};
 })();

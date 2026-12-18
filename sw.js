@@ -1,18 +1,19 @@
-const CACHE_NAME = 'suixinji-v2.7.1';
+const CACHE_NAME = 'suixinji-v2.8';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.7.1',
-  './writing.js?v=2.7.1',
-  './recovery.js?v=2.7.1',
-  './github-sync.js?v=2.7.1',
-  './blog-vault.js?v=2.7.1',
-  './doc-export.js?v=2.7.1',
-  './library.js?v=2.7.1',
-  './research.js?v=2.7.1',
-  './sprout.js?v=2.7.1',
-  './app.js?v=2.7.1',
-  './lifeos.js?v=2.7.1',
+  './styles.css?v=2.8',
+  './writing.js?v=2.8',
+  './recovery.js?v=2.8',
+  './github-sync.js?v=2.8',
+  './blog-vault.js?v=2.8',
+  './doc-export.js?v=2.8',
+  './library.js?v=2.8',
+  './research.js?v=2.8',
+  './sprout.js?v=2.8',
+  './atlas.js?v=2.8',
+  './app.js?v=2.8',
+  './lifeos.js?v=2.8',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -26,9 +27,9 @@ self.addEventListener('install', (event) => {
     const assets=STATIC_ASSETS.filter(path=>path!=='./' && path!=='./index.html' &&
       (!path.includes('lifeos.js') || !/iPhone|iPod|Android.*Mobile/i.test(self.navigator.userAgent)));
     // A stale edge response must not displace a working offline build.
-    const page=await fetch('./index.html?v=2.7.1',{cache:'reload'});
+    const page=await fetch('./index.html?v=2.8',{cache:'reload'});
     const html=await page.clone().text();
-    if (!page.ok || !['./research.js?v=2.7.1','./sprout.js?v=2.7.1','./app.js?v=2.7.1'].every(path=>html.includes(path))) throw Error('等待新版页面');
+    if (!page.ok || !['./atlas.js?v=2.8','./research.js?v=2.8','./sprout.js?v=2.8','./app.js?v=2.8'].every(path=>html.includes(path))) throw Error('等待新版页面');
     await cache.addAll(assets.map(path=>new Request(path,{cache:'reload'})));
     await cache.put('./index.html',page.clone());
     await cache.put('./',page);

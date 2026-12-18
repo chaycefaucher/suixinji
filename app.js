@@ -281,7 +281,7 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
 }
 
-function showToast(msg, undoFn) {
+function showToast(msg, undoFn, actionLabel='撤销') {
   const el = document.getElementById('toast');
   el.innerHTML = '';
   const span = document.createElement('span');
@@ -289,7 +289,7 @@ function showToast(msg, undoFn) {
   el.appendChild(span);
   if (undoFn) {
     const btn = document.createElement('button');
-    btn.textContent = '撤销';
+    btn.textContent = actionLabel;
     btn.onclick = () => { el.classList.remove('show'); undoFn(); };
     el.appendChild(btn);
   }
@@ -1924,6 +1924,7 @@ async function openReader(id, opts = {}) {
       <div class="reader-title-hint">${e.title ? '点击标题可直接修改 · 双击正文直接编辑' : '智能提炼标题 · 点击可修改 · 双击正文直接编辑'}</div>
     </div>
     ${filingHTML(e)}
+    <div id="atlasHint"></div>
     <div id="sp-root"></div>
     ${buildReaderTagSectionHTML(e, false)}
     ${imgHtml}
@@ -2401,7 +2402,9 @@ async function commitComposer(session) {
     await loadLocalEntries();
     renderAll();
     const quote = wasEdit ? '已更新记录' : SUCCESS_QUOTES[Math.floor(Math.random() * SUCCESS_QUOTES.length)];
-    showToast(isJournal ? '已加密保存到 Blog' : phoneEditor() ? '已保存到本机' : quote);
+    if(!isJournal && typeof Atlas!=='undefined' && Atlas.remind(entry)){
+      showToast('已存本机 · 发现关联',()=>Atlas.open(entry.id),'看看');
+    }else showToast(isJournal ? '已加密保存到 Blog' : phoneEditor() ? '已保存到本机' : quote);
   } catch (_) {
     showToast('已保存到本机，列表刷新失败，请重新打开随心记');
   }
