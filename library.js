@@ -11,7 +11,7 @@ function libraryRows(){
   indexSource=allEntries;
   shelfIndex=allEntries.filter(isOrdinary).map(e=>{
     const tags=mergeEntryTags(e.tags,extractTags(e.content));
-    const title=foldText(e.title), body=foldText(e.content);
+    const title=foldText(e.title), body=foldText((e.content||'')+' '+(e.mind?.result?.clean||''));
     const folder=String(e.folder||'');
     const other=foldText([folder,e.source_url,parseEntryDateStr(e.created_at),CATS[normalizeCat(e.category)]?.label,...tags].join(' '));
     return {e,title,body,folder,other,tags,tagSet:new Set(tags.map(foldText))};
@@ -53,7 +53,7 @@ function findNotes(query,{mode='all',folder='',type='',tag='',topic=''}={}){
   const found=[];
   for(const row of libraryRows()){
     const {e,title,other,body,tagSet}=row;
-    if(mode==='sprout' && (typeof Sprout==='undefined'||!Sprout.refs(e).length))continue;
+    if(mode==='sprout' && !['sprout','topic'].includes(e.mind?.kind) && (typeof Sprout==='undefined'||!Sprout.refs(e).length))continue;
     if(mode==='clip' && !e.clip || mode==='published' && !e.published || mode==='loose' && row.folder ||
        mode==='onenote' && e.device!=='onenote-import')continue;
     if((mode==='pending'||mode==='done') && noteTaskState(e)!==mode)continue;
@@ -196,6 +196,7 @@ function filingHTML(e){
   if(!isOrdinary(e))return '';
   const source=cleanSource(e.source_url);
   return '<div class="sx-filing"><button onclick="editFiling()">整理</button>'+taskControlsHTML(e)+(typeof Sprout==='undefined'?'':Sprout.launch(e))+
+    '<button type="button" onclick="moveEntryToPrivate(\''+escapeHTML(e.id)+'\')">设为私密</button>'+
     [e.folder,e.clip?'收藏':'',e.published?'已发表':''].filter(Boolean).map(x=>'<span>'+escapeHTML(String(x))+'</span>').join('')+
     (source?'<a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(source)+'">打开原文 ↗</a>':'')+'</div>';
 }

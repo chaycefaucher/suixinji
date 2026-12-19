@@ -51,7 +51,7 @@ const Atlas=(()=>{
     return list;
   }
   function candidates(seed){
-    const list=edges(seed);
+    const list=edges(seed);if(typeof Mind!=='undefined')list.push(...Mind.atlas(seed));
     const raw=(seed.title||'')+' '+seed.content;
     const keywords=concepts(seed);
     const hits=Sprout.rank(seed,allEntries).filter(h=>!list.some(i=>i.other?.id===h.e.id));
@@ -217,13 +217,15 @@ const Atlas=(()=>{
           info.append(el('p','at-question',short(r.question,140)));
           const actions=add(info,el('div','at-actions'));
           const status=add(info,el('small','at-status'));
-          if(r.saved)actions.append(btn('at-primary','打开已存关联',()=>{d.close();openReader(r.saved.id)}));
+          if(r.direct)actions.append(btn('at-primary','打开关联笔记',()=>{d.close();openReader(r.other.id)}));
+          else if(r.saved)actions.append(btn('at-primary','打开已存关联',()=>{d.close();openReader(r.saved.id)}));
           else{
             const save=add(actions,btn('at-primary','建立双向链接',async()=>{
               if(save.disabled)return;
               save.disabled=true;
               let result;
               try{
+                if(r.other&&typeof Mind!=='undefined'){await Mind.connect(seed.id,r.other.id);open(seed.id,trail);return}
                 result=await Sprout.insert(seed,r.other,'发芽 · '+short(name(r),24),r.question,false,r.citation);
                 await loadLocalEntries();renderAll();
                 if(readerState.id&&!readerState.editing)Sprout.mount();
@@ -240,7 +242,7 @@ const Atlas=(()=>{
           }
           if(r.other)actions.append(btn('at-turn','沿这篇继续 →',()=>open(r.other.id,[...trail,seed.id])));
           if(!r.saved){
-            status.textContent='确认后新增一条发芽记录，原文保持不变。';
+            status.textContent='确认后新增一条发芽记录，原文保持不变。';if(r.other)status.textContent='只建立关联，不增加笔记。';
             actions.append(btn('at-skip','不相关',()=>{
               const items=dismissals();items.add(pair(seed,r));
               localStorage.setItem(dismissedKey,JSON.stringify([...items].slice(-400)));

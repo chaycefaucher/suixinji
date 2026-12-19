@@ -377,7 +377,7 @@ function switchView(view) {
   const sec = document.getElementById('view-' + view);
   if (sec) sec.classList.add('active');
   const vc = document.querySelector('.view-container');
-  if (vc) vc.classList.toggle('wide-workbench', view.startsWith('lifeos-'));
+  if (vc) vc.classList.toggle('wide-workbench', view==='desk'||view.startsWith('lifeos-'));
   document.getElementById('segMagazine').classList.toggle('active', view === 'magazine');
   document.getElementById('segStream').classList.toggle('active', view === 'stream');
   document.getElementById('segLibrary').classList.toggle('active', view === 'library');
@@ -403,29 +403,46 @@ const LUNAR_FESTIVALS = {
 };
 const MAG_STYLE_OVERRIDES = {};
 
-function getDayGanzhi(dateStr) {
-  const parts = dateStr.split('-').map(Number);
-  const utcMs = Date.UTC(parts[0], parts[1] - 1, parts[2]);
-  const anchorMs = Date.UTC(2000, 0, 1);
-  const diff = Math.round((utcMs - anchorMs) / 86400000);
+function getCalInfo(dateStr) {
+  if (window.LunarCal && typeof window.LunarCal.getDateInfo === 'function') {
+    return window.LunarCal.getDateInfo(dateStr);
+  }
+  const parts = (dateStr || '').split('-').map(Number);
+  const utcMs = Date.UTC(parts[0] || 2000, (parts[1] || 1) - 1, parts[2] || 1);
+  const diff = Math.round((utcMs - Date.UTC(2000, 0, 1)) / 86400000);
   const idx = ((54 + diff) % 60 + 60) % 60;
-  return STEMS[idx % 10] + BRANCHES[idx % 12] + '日';
+  const dayGz = STEMS[idx % 10] + BRANCHES[idx % 12];
+  return {
+    dateStr,
+    lunarShort: '',
+    lunarWithPrefix: '',
+    yearGz: '',
+    monthGz: '',
+    dayGz,
+    dayGzLabel: dayGz + '日',
+    ganzhiFull: dayGz + '日',
+    ganzhiCompact: dayGz,
+    solarTerm: '',
+    lunarFestival: '',
+    solarHoliday: '',
+    specialTag: '',
+    calLabel: '',
+    calLabelType: 'day'
+  };
+}
+
+function getDayGanzhi(dateStr) {
+  return getCalInfo(dateStr).dayGzLabel;
 }
 
 function getSolarTermForDate(dateStr) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const base = Date.UTC(1900, 0, 6, 2, 5);
-  const idx1 = (m - 1) * 2;
-  for (const idx of [idx1, idx1 + 1]) {
-    const t = new Date(31556925974.7 * (y - 1900) + SOLAR_TERM_INFO[idx] * 60000 + base);
-    if (t.getUTCDate() === d) return SOLAR_TERM_NAMES[idx];
-  }
-  return '';
+  return getCalInfo(dateStr).solarTerm;
 }
 
 function getSpecialTagForDate(dateStr) {
-  const fest = LUNAR_FESTIVALS[dateStr] || SOLAR_HOLIDAYS[dateStr.slice(5)] || '';
-  const term = getSolarTermForDate(dateStr);
+  const cal = getCalInfo(dateStr);
+  const fest = cal.lunarFestival || cal.solarHoliday || '';
+  const term = cal.solarTerm || '';
   if (fest && term && fest !== term) return `${fest}·${term}`;
   return fest || term;
 }
@@ -691,10 +708,18 @@ async function renderMagazine(shuffle=false) {
 
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
+  const cal = getCalInfo(magDateStr);
   document.getElementById('magDateTitle').textContent = `${mm}.${dd}`;
   document.getElementById('magDateSub').textContent = `${SHORT_WEEKS[d.getDay()]}${magDateStr === todayStr ? '·今' : ''}`;
+  const lunarEl = document.getElementById('magLunar');
+  const lunarSepEl = document.getElementById('magLunarSep');
+  if (lunarEl) {
+    lunarEl.textContent = cal.lunarWithPrefix || '';
+    lunarEl.style.display = cal.lunarWithPrefix ? 'inline' : 'none';
+  }
+  if (lunarSepEl) lunarSepEl.style.display = cal.lunarWithPrefix ? 'inline' : 'none';
   const gzEl = document.getElementById('magGanzhi');
-  if (gzEl) gzEl.textContent = getDayGanzhi(magDateStr);
+  if (gzEl) gzEl.textContent = cal.ganzhiFull;
 
   const specialTag = getSpecialTagForDate(magDateStr);
   const termEl = document.getElementById('magTerm');
@@ -753,7 +778,7 @@ async function renderMagazine(shuffle=false) {
   }
   const style=pickMagStyleForDate(day,dayPhotos.length);
   const leadQuote=dayPhotos.length?coverCaption(dayPhotos[0].entry):'';
-  const issueLabel = `ISSUE · ${mm}.${dd} · ${getDayGanzhi(magDateStr)}${specialTag ? ' · ' + specialTag : ''}`;
+  const issueLabel = `ISSUE · ${mm}.${dd}${cal.lunarShort ? ' · ' + cal.lunarShort : ''} · ${cal.ganzhiFull}${specialTag ? ' · ' + specialTag : ''}`;
 
   if (dayPhotos.length > 0) {
     if (style === 'M2') {
@@ -929,6 +954,7 @@ function openMagazineActions(id) {
       return showToast('这篇记录已有变化，请重新打开');
     if(action==='edit')openComposer({editId:id});
     if(action==='history')openRecovery('history',false,id);
+    if(action==='private')moveEntryToPrivate(id);
     if(action==='trash')deleteEntry(id);
   };
   dialog.showModal();
@@ -993,7 +1019,9 @@ async function renderStream() {
   container.innerHTML = '';
   for (const [day, items] of groups.entries()) {
     const d = new Date(day + 'T12:00:00');
-    const label = `${d.getMonth() + 1}月${d.getDate()}日${day === todayStr ? ' · 今天' : ' · ' + WEEKDAYS[d.getDay()]}`;
+    const cal = getCalInfo(day);
+    const calMeta = [cal.lunarWithPrefix, cal.ganzhiFull, getSpecialTagForDate(day)].filter(Boolean).join(' · ');
+    const label = `<span>${d.getMonth() + 1}月${d.getDate()}日${day === todayStr ? ' · 今天' : ' · ' + WEEKDAYS[d.getDay()]}</span>${calMeta ? `<span class="day-lunar-meta">${escapeHTML(calMeta)}</span>` : ''}`;
     const groupEl = document.createElement('div');
     groupEl.className = 'stream-day-group';
     groupEl.innerHTML = `<div class="stream-day-label">${label}</div><div class="stream-list"></div>`;
@@ -1055,6 +1083,12 @@ function shiftCalMonth(delta) {
 
 async function renderCalendar() {
   document.getElementById('calMonthTitle').textContent = `${calYear}年 ${calMonth + 1}月`;
+  const monthSubEl = document.getElementById('calMonthSub');
+  if (monthSubEl) {
+    monthSubEl.textContent = (window.LunarCal && typeof window.LunarCal.getMonthGanzhiSummary === 'function')
+      ? window.LunarCal.getMonthGanzhiSummary(calYear, calMonth + 1)
+      : '';
+  }
   const entries = activeEntries();
   const byDay = new Map();
   for (const e of entries) {
@@ -1070,21 +1104,57 @@ async function renderCalendar() {
   const prevMonthDays = new Date(calYear, calMonth, 0).getDate();
   const todayStr = toLocalDateStr(new Date());
 
+  const almanacEl = document.getElementById('calAlmanacBar');
+  if (almanacEl) {
+    const td = new Date();
+    const tCal = getCalInfo(todayStr);
+    const tTag = getSpecialTagForDate(todayStr);
+    almanacEl.innerHTML = `
+      <div class="cal-almanac-main">
+        <span class="cal-almanac-badge">今日</span>
+        <span class="cal-almanac-solar">${td.getFullYear()}年${td.getMonth() + 1}月${td.getDate()}日 ${WEEKDAYS[td.getDay()]}</span>
+        ${tCal.lunarWithPrefix ? `<span class="cal-almanac-lunar">${escapeHTML(tCal.lunarWithPrefix)}</span>` : ''}
+      </div>
+      <div class="cal-almanac-gz">
+        <span>${escapeHTML(tCal.ganzhiFull)}</span>
+        ${tTag ? `<span class="cal-almanac-tag">${escapeHTML(tTag)}</span>` : ''}
+      </div>
+    `;
+    almanacEl.onclick = () => { followMagLatest = true; magDateStr = todayStr; switchView('magazine'); };
+  }
+
   const grid = document.getElementById('calGrid');
   grid.innerHTML = '';
 
+  const prevYear = calMonth === 0 ? calYear - 1 : calYear;
+  const prevMonthNum = calMonth === 0 ? 12 : calMonth;
   for (let i = startDow - 1; i >= 0; i--) {
+    const pDay = prevMonthDays - i;
+    const pDayStr = `${prevYear}-${String(prevMonthNum).padStart(2, '0')}-${String(pDay).padStart(2, '0')}`;
+    const pCal = getCalInfo(pDayStr);
     const cell = document.createElement('div');
     cell.className = 'cal-cell other-month';
-    cell.textContent = prevMonthDays - i;
+    const num = document.createElement('span');
+    num.className = 'cal-num';
+    num.textContent = pDay;
+    cell.appendChild(num);
+    if (pCal.calLabel) {
+      const lun = document.createElement('span');
+      lun.className = 'cal-lunar';
+      lun.textContent = pCal.calLabel;
+      cell.appendChild(lun);
+    }
     grid.appendChild(cell);
   }
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dayStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const info = byDay.get(dayStr);
+    const cal = getCalInfo(dayStr);
+    const dayTag = getSpecialTagForDate(dayStr);
     const cell = document.createElement('div');
     cell.className = 'cal-cell' + (dayStr === todayStr ? ' today' : '');
+    cell.title = [dayStr, cal.lunarWithPrefix, cal.ganzhiFull, dayTag].filter(Boolean).join(' · ');
     cell.onclick = () => { followMagLatest=false; magDateStr = dayStr; switchView('magazine'); };
     if (info && info.photoHash) {
       cell.classList.add('has-photo');
@@ -1096,6 +1166,12 @@ async function renderCalendar() {
     num.className = 'cal-num';
     num.textContent = day;
     cell.appendChild(num);
+    if (cal.calLabel) {
+      const lun = document.createElement('span');
+      lun.className = 'cal-lunar' + (cal.calLabelType ? ' ' + cal.calLabelType : '');
+      lun.textContent = cal.calLabel;
+      cell.appendChild(lun);
+    }
     if (info && !info.photoHash) {
       const dot = document.createElement('span');
       dot.className = 'cal-dot';
@@ -1280,6 +1356,7 @@ async function renderSettingsStats() {
 }
 
 function renderAll() {
+  if(currentView==='desk'&&typeof Desk!=='undefined')Desk.render();
   renderSidebarTags();
   renderStreamFilterTabs();
   if (typeof updateBlogStatusUI === 'function') updateBlogStatusUI();
@@ -1988,10 +2065,14 @@ async function openReader(id, opts = {}) {
   }
 
   if (!canReadNote(rawE) || readerState.id !== rawE.id) return;
+  const entryDateStr = parseEntryDateStr(e.created_at);
+  const entryCal = getCalInfo(entryDateStr);
+  const entryCalText = [entryCal.lunarWithPrefix, entryCal.ganzhiFull, getSpecialTagForDate(entryDateStr)].filter(Boolean).join(' · ');
   const scrollEl = document.getElementById('readerScroll');
   scrollEl.innerHTML = `
     <div class="reader-meta-line">
-      <span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span>
+      <span>${entryDateStr} ${formatHHMM(e.created_at)}</span>
+      ${entryCalText ? `<span>·</span><span class="reader-lunar-meta">${escapeHTML(entryCalText)}</span>` : ''}
       <span>·</span>
       <span class="cat-micro"><span class="cat-dot" style="background:${c.color}"></span>${c.label}</span>
     </div>
@@ -2004,7 +2085,9 @@ async function openReader(id, opts = {}) {
     <div id="sp-root"></div>
     ${buildReaderTagSectionHTML(e, false)}
     ${imgHtml}
+    <div class="mi" id="mi-top"></div>
     <div class="reader-body" ondblclick="enterReaderEditMode('${e.id}')">${autoFormatReaderBody(e.content || '', usedFirstLine)}</div>
+    <div class="mi" id="mi-actions"></div>
     ${buildReaderRelatedNotesHTML(e)}
     <div class="reader-footer-tags">
       <span>点击上方标签可探索关联笔记</span>
@@ -2012,6 +2095,7 @@ async function openReader(id, opts = {}) {
     </div>
   `;
   if(typeof Sprout!=='undefined')Sprout.mount();
+  if(typeof Mind!=='undefined')Mind.mount(id);
   if (switchingNote) scrollEl.scrollTop = 0;
   document.getElementById('readerOverlay').classList.add('open');
 }
@@ -2044,15 +2128,20 @@ async function enterReaderEditMode(id) {
   document.getElementById('readerTopMeta').textContent = `编辑中 · ${(e.content || '').length} 字`;
 
   if (!canReadNote(rawE) || readerState.id !== rawE.id) return;
+  const editDateStr = parseEntryDateStr(e.created_at);
+  const editCal = getCalInfo(editDateStr);
+  const editCalText = [editCal.lunarWithPrefix, editCal.ganzhiFull, getSpecialTagForDate(editDateStr)].filter(Boolean).join(' · ');
   const scrollEl = document.getElementById('readerScroll');
   scrollEl.innerHTML = `
     <div class="reader-meta-line" id="readerEditDetails">
-      <span>${parseEntryDateStr(e.created_at)} ${formatHHMM(e.created_at)}</span>
+      <span>${editDateStr} ${formatHHMM(e.created_at)}</span>
+      ${editCalText ? `<span>·</span><span class="reader-lunar-meta">${escapeHTML(editCalText)}</span>` : ''}
       <span>·</span>
       <button type="button" class="reader-edit-cat-pill" id="readerEditCatBtn" onclick="cycleReaderEditCat()" title="轻点切换分类">
         <span class="cat-dot" id="readerEditCatDot" style="background:${c.color}"></span>
         <span id="readerEditCatLabel">${escapeHTML(c.label)}</span>
       </button>
+      ${readerState.cat !== 'journal' ? `<button type="button" class="reader-edit-cat-pill" id="readerMakePrivateBtn" onclick="moveEntryToPrivate('${escapeHTML(e.id)}')" title="加密移入私密 Blog">设为私密</button>` : ''}
     </div>
     <input type="text" id="readerEditTitle" class="reader-edit-title" style="margin-bottom:6px;" placeholder="无标题（留空将自动提炼）" value="${escapeHTML(e.title || '')}" />
     ${buildReaderTagSectionHTML(e, true)}
@@ -2240,6 +2329,7 @@ async function commitReader(session) {
     images: imageMetas,
     updated_at: nowIso
   };
+  if(typeof Mind!=='undefined')Mind.edit(updated,base);
   if (normalizeCat(updated.category) === 'journal' && typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof encryptJournalEntryForSave === 'function') {
     updated = await encryptJournalEntryForSave(updated);
   }
@@ -2343,6 +2433,7 @@ async function openComposer(opts = {}) {
   assignComposerFiling();
   // iOS needs the initial focus in the tap handler, before IndexedDB yields.
   if (phoneEditor() && !opts.pickImage) input.focus({preventScroll:true});
+  if(typeof Mind!=='undefined')Mind.prepare();
   const cursor=await beginDraft('new',composerCat==='journal',false);
   if (!draftSession || draftSession.edit) return;
   updateLength();
@@ -2462,6 +2553,7 @@ async function commitComposer(session) {
   let entry = editingEntryId
     ? { ...allEntries.find((e) => e.id === editingEntryId), title: titleVal, content: text, category: composerCat, tags: extractTags(text), images: imageMetas, updated_at: nowIso }
     : { ...filing, id: genId(), title: titleVal || undefined, content: text, category: composerCat, tags: extractTags(text), images: imageMetas, device, weather: todayWeather || undefined, created_at: nowIso, updated_at: nowIso, deleted_at: null };
+  if(typeof Mind!=='undefined')Mind.stamp(entry);
   if (normalizeCat(entry.category) === 'journal' && typeof blogUnlocked !== 'undefined' && blogUnlocked && typeof encryptJournalEntryForSave === 'function') {
     entry = await encryptJournalEntryForSave(entry);
   }
@@ -2477,6 +2569,7 @@ async function commitComposer(session) {
   try {
     await loadLocalEntries();
     renderAll();
+    if(typeof Mind!=='undefined')Mind.after(entry.id);
     const quote = wasEdit ? '已更新记录' : SUCCESS_QUOTES[Math.floor(Math.random() * SUCCESS_QUOTES.length)];
     if(!isJournal && typeof Atlas!=='undefined' && Atlas.remind(entry)){
       showToast('已存本机 · 发现关联',()=>Atlas.open(entry.id),'看看');
@@ -2700,6 +2793,13 @@ function handleQuickLaunchOrRestore() {
   if (recDates.length > 0) magDateStr = recDates[recDates.length - 1];
   if (typeof hydrateGitHubConfigUI === 'function') hydrateGitHubConfigUI();
   renderAll();
+  if(typeof Mind!=='undefined'){
+    Mind.start();
+    if(isMacOrigin()){
+      sx('deskNav').hidden=false;
+      if(location.port==='3838'&&!location.search&&!location.hash&&!localStorage.getItem('suixinji_draft_open'))switchView('desk')
+    }
+  }
   handleQuickLaunchOrRestore();
   setTimeout(fetchTodayWeatherAsync, 120);
   checkWeeklyReminder();

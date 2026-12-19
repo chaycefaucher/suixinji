@@ -297,6 +297,7 @@ function lockBlogVault(silent = false) {
   blogCryptoKey = null;
   blogUnlocked = false;
   blogPlainCache.clear();
+  if(typeof Mind!=='undefined')Mind.locked();
   blogSearchQuery='';
   for (const url of blogPhotoCache.values()) URL.revokeObjectURL(url);
   blogPhotoCache.clear();
@@ -366,7 +367,7 @@ async function decryptAllBlogEntries() {
     if (e.encrypted && e.iv && e.ct) {
       try {
         const plain = await aesDecryptJSON(key, e.iv, e.ct);
-        next.set(e.id, { title: plain.title || '', content: plain.content || '', tags: plain.tags || [] });
+        next.set(e.id, { title: plain.title || '', mind:plain.mind, content: plain.content || '', tags: plain.tags || [] });
       } catch (_) {
         continue;
       }
@@ -374,21 +375,21 @@ async function decryptAllBlogEntries() {
       next.set(e.id, { title: e.title || '', content: e.content || '', tags: e.tags || [] });
     }
   }
-  if (key===blogCryptoKey && source===allEntries) blogPlainCache=next;
+  if (key===blogCryptoKey && source===allEntries) {blogPlainCache=next;if(typeof Mind!=='undefined')Mind.wake()}
 }
 
 async function encryptJournalEntryForSave(entryObj) {
   if (!blogCryptoKey || !blogUnlocked) throw Error('Blog 已锁定');
   const key=blogCryptoKey;
   const enc = await aesEncryptJSON(blogCryptoKey, {
-    title: entryObj.title || '',
+    title: entryObj.title || '', mind:entryObj.mind,
     content: entryObj.content || '',
     tags: entryObj.tags || []
   });
   if (key!==blogCryptoKey) throw Error("Blog 已锁定");
-  blogPlainCache.set(entryObj.id, { title: entryObj.title || '', content: entryObj.content || '', tags: entryObj.tags || [] });
+  const {mind,...envelope}=entryObj;
   return {
-    ...entryObj,
+    ...envelope,
     title: '',
     content: '',
     tags: [],
@@ -401,7 +402,7 @@ async function encryptJournalEntryForSave(entryObj) {
 function getBlogDecryptedEntry(e) {
   if (!e) return e;
   const cached = blogPlainCache.get(e.id);
-  if (cached) return { ...e, title: cached.title || '', content: cached.content, tags: cached.tags };
+  if (cached) return { ...e, mind:cached.mind, title: cached.title || '', content: cached.content, tags: cached.tags };
   return e;
 }
 
@@ -564,7 +565,7 @@ async function renderBlogView() {
     list = list.filter((e) => parseEntryDateStr(e.created_at).startsWith(blogYearFilter));
   }
   if (blogSearchQuery) {
-    list = list.filter((e) => ((e.title || '') + ' ' + (e.content || '')).toLowerCase().includes(blogSearchQuery));
+    list = list.filter((e) => ((e.title || '') + ' ' + (e.content || '')+' '+(e.mind?.result?.clean||'')).toLowerCase().includes(blogSearchQuery));
   }
 
   const canBindBio = isWebAuthnSupported() && !getStoredWebAuthnCredId();
@@ -582,7 +583,7 @@ async function renderBlogView() {
         ${canBindBio ? `<button class="pill-btn" onclick="bindBiometricFromBlog()">绑定扫脸</button>` : ''}
         <button class="pill-btn" onclick="openRecovery('drafts',true)">草稿</button>
         <button class="pill-btn" onclick="openRecovery('trash',true)">回收站</button>
-        <button class="pill-btn" onclick="lockBlogVault(false)">锁定</button>
+        <button class="pill-btn" onclick="Mind.day()">当日日记</button><button class="pill-btn" onclick="lockBlogVault(false)">锁定</button>
       </div>
     </div>
 
@@ -618,8 +619,11 @@ async function renderBlogView() {
   container.innerHTML = '';
   for (const [day, items] of groups.entries()) {
     const d = new Date(day + 'T12:00:00');
+    const cal = typeof getCalInfo === 'function' ? getCalInfo(day) : null;
     const gz = typeof getDayGanzhi === 'function' ? getDayGanzhi(day) : '';
-    const label = `${day} · ${WEEKDAYS[d.getDay()]} · ${gz}`;
+    const calTag = typeof getSpecialTagForDate === 'function' ? getSpecialTagForDate(day) : '';
+    const calMeta = cal ? [cal.lunarWithPrefix, cal.ganzhiFull, calTag].filter(Boolean).join(' · ') : gz;
+    const label = `<span>${day} · ${WEEKDAYS[d.getDay()]}</span>${calMeta ? `<span class="day-lunar-meta">${escapeHTML(calMeta)}</span>` : ''}`;
     const groupEl = document.createElement('div');
     groupEl.className = 'stream-day-group';
     groupEl.innerHTML = `<div class="stream-day-label">${label}</div><div class="stream-list"></div>`;
@@ -742,6 +746,7 @@ let privacyRequest=null;
 function showComposerPrivacy(sealed) {
   sx('composeFiling').hidden=false;
   sx('composePrivacy').value=sealed?'blog':'note';
+  if(sealed&&localStorage.getItem('mind-private')==='off'&&sx('mi-auto'))sx('mi-auto').checked=false;
   sx('composePrivacy').disabled=sealed;
   sx('privacyChoice').classList.toggle('sealed',sealed);
   sx('privacyLabel').textContent=sealed?'已私密 · Blog':'设置私密';
@@ -766,6 +771,10 @@ async function completeBlogUnlock() {
   closeBlogGateModal();
   if (!s) {
     if (!draftSession) enterBlogViewDirect();
+    return;
+  }
+  if (s.kind==='entry') {
+    await sealExistingEntryToBlog(s.entryId, s.wasEditing);
     return;
   }
   if (s!==draftSession || s.saving || !blogUnlocked || !blogCryptoKey) return;
@@ -843,5 +852,83 @@ async function completeBlogUnlock() {
     sx('flomoCard').inert=false;
     if (s===draftSession && !s.blog) scheduleDraft();
     if (draftSession?.blog) sx('composerInput').focus({preventScroll:true});
+  }
+}
+
+async function moveEntryToPrivate(id) {
+  const raw = allEntries.find((e) => e.id === id);
+  if (!raw || raw.deleted_at || raw.encrypted || normalizeCat(raw.category) === 'journal') return;
+  const wasEditing = Boolean(readerState.editing && readerState.id === id);
+  if (!blogUnlocked || !blogCryptoKey) {
+    privacyRequest = { kind: 'entry', entryId: id, wasEditing };
+    try {
+      await requestOpenBlog();
+    } catch (_) {
+      closeBlogGateModal();
+      showToast('未解锁，仍为普通记录');
+    }
+    return;
+  }
+  await sealExistingEntryToBlog(id, wasEditing);
+}
+
+async function sealExistingEntryToBlog(id, fromEditMode) {
+  const raw = allEntries.find((e) => e.id === id);
+  if (!raw || raw.deleted_at || raw.encrypted || normalizeCat(raw.category) === 'journal' || !blogUnlocked || !blogCryptoKey) return;
+  let titleVal, contentVal, tags, srcImages, original;
+  if (fromEditMode && readerState.editing && readerState.id === id) {
+    titleVal = (document.getElementById('readerEditTitle')?.value || '').trim();
+    contentVal = (document.getElementById('readerEditBody')?.value || '').trim();
+    tags = mergeEntryTags(readerState.tags, extractTags(contentVal));
+    srcImages = readerState.images || [];
+    original = readerState.base || raw;
+  } else {
+    titleVal = (raw.title || '').trim();
+    contentVal = raw.content || '';
+    tags = mergeEntryTags(raw.tags, extractTags(contentVal));
+    srcImages = raw.images || [];
+    original = raw;
+  }
+
+  try {
+    const sealedImages = [];
+    for (const img of srcImages) {
+      const blob = img.blob || (await idbGet('media', img.hash))?.blob;
+      if (blob) sealedImages.push(await storeAttachment({ ...img, blob }, true));
+      else sealedImages.push(img);
+    }
+
+    const plain = {
+      ...raw,
+      title: titleVal,
+      content: contentVal,
+      category: 'journal',
+      tags,
+      images: sealedImages,
+      updated_at: new Date().toISOString()
+    };
+    if(typeof Mind!=='undefined')Mind.edit(plain,raw);
+    delete plain.task_status;
+    delete plain.published;
+    delete plain.folder;
+    delete plain.clip;
+    delete plain.clip_hash;
+
+    const sealed = await encryptJournalEntryForSave(plain);
+    const storedId = await guardedEdit(original, sealed, '设为私密前');
+    if (fromEditMode && draftSession?.edit) {
+      await finishDraft(draftSession);
+    }
+    await loadLocalEntries();
+    updateBlogStatusUI();
+    renderAll();
+    syncWithServer(false);
+    if (readerState.id === id || readerState.id === storedId) {
+      readerState.editing = false;
+      await openReader(storedId, { editMode: false });
+    }
+    showToast('已设为私密，移入 Blog 加密空间');
+  } catch (_) {
+    showToast('设为私密失败，原记录未改动');
   }
 }

@@ -35,7 +35,7 @@ function captureDraft(s) {
     published:document.getElementById('composePublished').checked,
     task:composerCat!=='secret' && document.getElementById('composeTask').checked
   };
-  return {...filing,title:title.value,body:body.value,expanded:!s.edit && longMode(),cursor:body.selectionStart??body.value.length,
+  return {...filing,allowAI:!s.edit&&!!document.getElementById("mi-auto")?.checked,title:title.value,body:body.value,expanded:!s.edit && longMode(),cursor:body.selectionStart??body.value.length,
     cat:s.edit?readerState.cat:composerCat,tags:s.edit?[...readerState.tags]:[],
     base:s.edit?readerState.base?.updated_at:null,images:[...(s.edit?readerState.images:draftImages)]};
 }
@@ -169,6 +169,7 @@ async function beginDraft(id,blog,edit) {
         document.getElementById('readerEditCatDot').style.background=c.color;
         rerenderReaderTagSection();
       } else {
+        if(data.allowAI===false&&document.getElementById('mi-auto'))document.getElementById('mi-auto').checked=false;
         setLongMode(!!data.expanded,false);
         if(!blog){
           document.getElementById('composeFolder').value=data.folder||'';
