@@ -4,6 +4,7 @@
   "description": "本地优先的笔记与灵感收藏，手机与电脑双向同步",
   "start_url": "./",
   "scope": "./",
+  "launch_handler": { "client_mode": "focus-existing" },
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#FAF8F5",

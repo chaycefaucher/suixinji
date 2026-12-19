@@ -2778,8 +2778,6 @@ function handleQuickLaunchOrRestore() {
       const bd = document.getElementById('composerBackdrop');
       if (bd && !bd.classList.contains('open')) {
         openComposer();
-      } else {
-        setTimeout(() => document.getElementById('composerInput')?.focus(), 60);
       }
     }
   } catch (_) {}
@@ -2820,10 +2818,18 @@ function handleQuickLaunchOrRestore() {
   }
   syncWithServer(false);
   window.addEventListener('online', () => syncWithServer(false));
-  window.addEventListener('pageshow', () => handleQuickLaunchOrRestore());
+  installEditorResume();
+  // When a browser supports focus-existing it delivers a launch URL without navigation.
+  window.launchQueue?.setConsumer?.(({targetURL})=>{
+    if (!targetURL || draftSession || readerState.id || document.querySelector('dialog[open], #blogGateModal.open')) return;
+    const url=new URL(targetURL,location.href);
+    if (url.origin!==location.origin || url.pathname!==location.pathname) return;
+    if (url.searchParams.get('compose')==='1' || url.hash==='#compose') {
+      openComposer({prefill:url.searchParams.get('text')??undefined});
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      handleQuickLaunchOrRestore();
       syncWithServer(false);
     }
   });

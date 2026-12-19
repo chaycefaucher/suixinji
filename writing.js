@@ -34,16 +34,22 @@ composerPlaceholders();
 function syncComposerViewport() {
   const vv=window.visualViewport;
   const phone=phoneEditor();
+  // During app switching WebKit can momentarily report an empty or displaced viewport.
+  const valid=vv && Number.isFinite(vv.height) && vv.height>0 &&
+    Number.isFinite(vv.offsetTop) && (!phone || (vv.height>=120 &&
+      (!innerHeight || vv.offsetTop<innerHeight-80)));
+  const height=valid?vv.height:innerHeight;
   for (const id of ['composerBackdrop','readerOverlay']) {
     const panel=document.getElementById(id);
     if (!panel) continue;
     const compose=id==='composerBackdrop';
     const editing=panel.classList.contains('open') && (compose || (phone && panel.classList.contains('editing')));
     if (compose && editing && phone) panel.classList.add('long-mode');
-    panel.style.height=editing && vv ? vv.height+'px' : '';
-    panel.style.top=editing && vv ? vv.offsetTop+'px' : '';
-    panel.classList.toggle('short-editor',editing && phone && (vv?.height??innerHeight)<390);
-    panel.classList.toggle('soft-keyboard',editing && phone && !!vv && innerHeight-vv.height>110);
+    if (editing && phone && document.hidden) continue;
+    panel.style.height=editing && valid ? height+'px' : '';
+    panel.style.top=editing && valid ? Math.max(0,vv.offsetTop)+'px' : '';
+    panel.classList.toggle('short-editor',editing && phone && height>0 && height<390);
+    panel.classList.toggle('soft-keyboard',editing && phone && valid && innerHeight-height>110);
   }
 }
 window.visualViewport?.addEventListener('resize', syncComposerViewport);
@@ -54,6 +60,53 @@ phoneLayout?.addEventListener('change',()=>{
   syncComposerViewport();
   if (!phoneEditor()) autoResizeReaderTextarea();
 });
+
+// Only resume an existing editor. Never reopen a closed note or copy input text.
+function installEditorResume() {
+  const selector='#composerInput,#composerTitleInput,#readerEditBody,#readerEditTitle';
+  let recentBlur=null, pending=null, frame, settle;
+  document.addEventListener('focusout',e=>{
+    recentBlur=e.target.matches(selector)?{field:e.target,at:Date.now()}:null;
+  });
+  function pause() {
+    if (!phoneEditor() || !draftSession || pending) return;
+    const active=document.activeElement;
+    const field=active?.matches(selector)?active:
+      active===document.body && recentBlur && Date.now()-recentBlur.at<800?recentBlur.field:null;
+    if (field) pending={field,session:draftSession};
+  }
+  function resume() {
+    if (document.hidden || !phoneEditor()) return;
+    syncComposerViewport();
+    cancelAnimationFrame(frame);
+    clearTimeout(settle);
+    frame=requestAnimationFrame(()=>{
+      if (document.hidden) return;
+      syncComposerViewport();
+      const saved=pending;
+      pending=recentBlur=null;
+      if (!saved || saved.session!==draftSession || saved.session.saving ||
+          document.activeElement!==document.body || !saved.field.isConnected ||
+          document.querySelector('dialog[open], #blogGateModal.open, .lightbox.open')) return;
+      const field=saved.field;
+      if (!field.closest('#composerBackdrop.open,#readerOverlay.open.editing') ||
+          !field.getClientRects().length || (saved.session.blog && !blogUnlocked)) return;
+      // Read the live selection, including any text already delivered by the keyboard.
+      const {selectionStart,selectionEnd,scrollTop}=field;
+      field.focus({preventScroll:true});
+      if (document.activeElement===field) {
+        field.setSelectionRange(selectionStart,selectionEnd);
+        field.scrollTop=scrollTop;
+      }
+    });
+    // iOS can finish the keyboard transition without emitting a resize.
+    settle=setTimeout(()=>{if(!document.hidden)syncComposerViewport()},350);
+  }
+  document.addEventListener('visibilitychange',()=>document.hidden?pause():resume());
+  window.addEventListener('pagehide',pause);
+  window.addEventListener('pageshow',resume);
+  window.addEventListener('focus',resume);
+}
 
 function toggleEditorDetails(reader,open) {
   const panel=document.getElementById(reader?'readerOverlay':'composerBackdrop');

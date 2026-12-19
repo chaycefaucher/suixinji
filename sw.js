@@ -1,22 +1,22 @@
-const CACHE_NAME = 'suixinji-v3.0.1';
+const CACHE_NAME = 'suixinji-v3.0.2';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=3.0.1',
-  './lunar-calendar.js?v=3.0.1',
-  './writing.js?v=3.0.1',
-  './recovery.js?v=3.0.1',
-  './github-sync.js?v=3.0.1',
-  './blog-vault.js?v=3.0.1',
-  './doc-export.js?v=3.0.1',
-  './library.js?v=3.0.1',
-  './research.js?v=3.0.1',
-  './sprout.js?v=3.0.1',
-  './atlas.js?v=3.0.1',
-  './mind.js?v=3.0.1',
-  './desk.js?v=3.0.1',
-  './app.js?v=3.0.1',
-  './lifeos.js?v=3.0.1',
+  './styles.css?v=3.0.2',
+  './lunar-calendar.js?v=3.0.2',
+  './writing.js?v=3.0.2',
+  './recovery.js?v=3.0.2',
+  './github-sync.js?v=3.0.2',
+  './blog-vault.js?v=3.0.2',
+  './doc-export.js?v=3.0.2',
+  './library.js?v=3.0.2',
+  './research.js?v=3.0.2',
+  './sprout.js?v=3.0.2',
+  './atlas.js?v=3.0.2',
+  './mind.js?v=3.0.2',
+  './desk.js?v=3.0.2',
+  './app.js?v=3.0.2',
+  './lifeos.js?v=3.0.2',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -30,9 +30,9 @@ self.addEventListener('install', (event) => {
     const assets=STATIC_ASSETS.filter(path=>path!=='./' && path!=='./index.html' &&
       (!path.includes('lifeos.js') || !/iPhone|iPod|Android.*Mobile/i.test(self.navigator.userAgent)));
     // A stale edge response must not displace a working offline build.
-    const page=await fetch('./index.html?v=3.0.1',{cache:'reload'});
+    const page=await fetch('./index.html?v=3.0.2',{cache:'reload'});
     const html=await page.clone().text();
-    if (!page.ok || !['./mind.js?v=3.0.1','./desk.js?v=3.0.1','./lunar-calendar.js?v=3.0.1','./atlas.js?v=3.0.1','./research.js?v=3.0.1','./sprout.js?v=3.0.1','./app.js?v=3.0.1'].every(path=>html.includes(path))) throw Error('等待新版页面');
+    if (!page.ok || !['./mind.js?v=3.0.2','./desk.js?v=3.0.2','./lunar-calendar.js?v=3.0.2','./atlas.js?v=3.0.2','./research.js?v=3.0.2','./sprout.js?v=3.0.2','./app.js?v=3.0.2'].every(path=>html.includes(path))) throw Error('等待新版页面');
     await cache.addAll(assets.map(path=>new Request(path,{cache:'reload'})));
     await cache.put('./index.html',page.clone());
     await cache.put('./',page);
